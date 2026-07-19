@@ -2,9 +2,9 @@ import { runs, tasks } from "@trigger.dev/sdk";
 import { ACTIVE_RUN_STATUSES, INGEST_TASK_ID } from "../src/chain";
 import type { ingestLive } from "../src/trigger/ingest-live";
 
-// Arranca la cadena de ingesta si no hay ya una viva (JOBS-01: dos cadenas =
-// doble gasto de créditos). Requiere TRIGGER_SECRET_KEY en el entorno (bun
-// carga .env/.env.local de este directorio automáticamente).
+// Starts the ingestion chain unless one is already alive (JOBS-01: two
+// chains = double credit spend). Requires TRIGGER_SECRET_KEY in the
+// environment (bun loads .env/.env.local from this directory automatically).
 const force = process.argv.includes("--force");
 
 for await (const run of runs.list({
@@ -14,11 +14,11 @@ for await (const run of runs.list({
 })) {
   if (force) break;
   console.log(
-    `Ya hay una cadena de ingesta viva: ${run.id} (${run.status}). ` +
-      "No se arranca otra; usa --force solo si sabes lo que haces.",
+    `An ingestion chain is already alive: ${run.id} (${run.status}). ` +
+      "Not starting another one; use --force only if you know what you are doing.",
   );
   process.exit(0);
 }
 
 const handle = await tasks.trigger<typeof ingestLive>(INGEST_TASK_ID, {});
-console.log(`Run de ingesta encolado: ${handle.id}`);
+console.log(`Ingest run enqueued: ${handle.id}`);

@@ -1,63 +1,63 @@
 # @repo/jobs
 
-Tasks de Trigger.dev de Contrail. Hoy: la Ingestión live de OpenSky → ClickHouse
-(`ingest-live`), según ADR-0004 (states solo live) y ADR-0005 (CONUS, dos
-cuentas en round-robin).
+Contrail's Trigger.dev tasks. Today: the live OpenSky → ClickHouse Ingestion
+(`ingest-live`), per ADR-0004 (live-only states) and ADR-0005 (CONUS, two
+accounts in round-robin).
 
-## Cómo funciona `ingest-live`
+## How `ingest-live` works
 
-- Cada run hace 40 Live Polls a `/states/all` (Bounding Box CONUS) y luego se
-  **auto-encadena** disparando el siguiente run — runs acotados (~30 min) y
-  legibles en el dashboard, con `queue.concurrencyLimit: 1` para que nunca
-  haya dos pollers gastando créditos a la vez.
-- Cadencia: 45 s con las dos cuentas sanas; 90 s con una; ante 429 se respeta
-  `X-Rate-Limit-Retry-After-Seconds` y la cuenta queda apartada
-  (`src/opensky/rotation.ts`, política pura con tests).
-- OAuth2 client-credentials con caché por cuenta y refresh por `expires_in`
-  (`src/opensky/token-manager.ts`); 401 → refresh + un reintento.
-- Mapeo posicional de OpenSky → `StateInsert` de `@repo/db`
-  (`src/opensky/map-states.ts`): descarta vectores sin posición, telemetría
-  ausente se preserva como `null` (nunca se inventan ceros), `ts` = epoch en
-  segundos del poll.
-- HTTP endurecido (`src/opensky/http.ts` + `parse.ts`): timeout por request,
-  señal de cancelación del run, retry con backoff para red y 5xx, y
-  validación runtime de las respuestas (un 200 malformado es `ProtocolError`,
-  no un poll vacío).
-- El estado de rotación (Retry-After, fallos por cuenta, round-robin) viaja
-  en el payload del run sucesor: sobrevive al autoencadenado.
-- Continuidad en capas: si un run muere tras los retries, `onFailure`
-  reencadena en 5 min (idempotente, salvo config rota); y para los estados
-  donde ese hook no corre (crash, system failure, cancel, maxDuration), el
-  **watchdog** `ingest-watchdog` (cron cada 5 min) reconcilia con `runs.list`
-  y rearranca la cadena si no hay ningún run vivo. La queue con
-  `concurrencyLimit: 1` NO es un singleton (libera el slot durante los
-  waits): la unicidad la dan las idempotency keys + el watchdog.
+- Each run performs 40 Live Polls against `/states/all` (CONUS Bounding Box)
+  and then **self-chains** by triggering the next run — bounded runs
+  (~30 min) that stay readable in the dashboard, with
+  `queue.concurrencyLimit: 1` so two pollers never burn credits at once.
+- Cadence: 45 s with both accounts healthy; 90 s with one; on a 429 the
+  account is put aside for whatever `X-Rate-Limit-Retry-After-Seconds` says
+  (`src/opensky/rotation.ts`, a pure policy with tests).
+- OAuth2 client-credentials with a per-account cache and refresh driven by
+  `expires_in` (`src/opensky/token-manager.ts`); 401 → refresh + one retry.
+- Positional OpenSky mapping → `StateInsert` from `@repo/db`
+  (`src/opensky/map-states.ts`): vectors without a position are discarded,
+  missing telemetry is preserved as `null` (zeros are never invented),
+  `ts` = the poll's epoch in seconds.
+- Hardened HTTP (`src/opensky/http.ts` + `parse.ts`): per-request timeout,
+  run cancellation signal, backoff retries for network errors and 5xx, and
+  runtime validation of responses (a malformed 200 is a `ProtocolError`,
+  not an empty poll).
+- The rotation state (Retry-After, per-account failures, round-robin) rides
+  the successor run's payload: it survives self-chaining.
+- Layered continuity: if a run dies after its retries, `onFailure` re-chains
+  in 5 min (idempotent, except on broken config); and for the states that
+  hook never sees (crash, system failure, cancel, maxDuration), the
+  **watchdog** `ingest-watchdog` (cron every 5 min) reconciles via
+  `runs.list` and restarts the chain when no run is alive. The queue with
+  `concurrencyLimit: 1` is NOT a singleton (it releases its slot during
+  waits): uniqueness comes from idempotency keys + the watchdog.
 
-## Comandos
+## Commands
 
 ```sh
-bun run dev           # trigger dev (CLI local pineado; corre sobre Node por shebang)
+bun run dev           # trigger dev (pinned local CLI; runs on Node via shebang)
 bun run deploy        # trigger deploy
-bun test              # tests de los seams puros (http, parse, mapeo, tokens, rotación, cuentas)
-bun run ingest:start  # arranca la cadena si no hay ya una viva (--force para saltarlo)
-bun run ingest:stop   # cancela los runs vivos (ojo: el watchdog la reanima en ≤5 min)
+bun test              # tests for the pure seams (http, parse, mapping, tokens, rotation, accounts)
+bun run ingest:start  # starts the chain unless one is alive (--force to skip the check)
+bun run ingest:stop   # cancels live runs (note: the watchdog revives the chain in ≤5 min)
 ```
 
-> El CLI se invoca por su bin local (no `npx`): el `devEngines` del root exige
-> bun como package manager y npm se niega a correr en el repo. El bin tiene
-> shebang de Node, que es lo que Trigger requiere (ticket 03). CLI, SDK y
-> build van pineados a la misma versión exacta.
+> The CLI is invoked through its local bin (not `npx`): the root `devEngines`
+> requires bun as the package manager and npm refuses to run inside the repo.
+> The bin has a Node shebang, which is what Trigger requires (ticket 03).
+> CLI, SDK and build are pinned to the same exact version.
 
 ## Env vars (`packages/jobs/.env.local`, gitignored)
 
-`trigger.dev dev` carga `.env` / `.env.local` de este directorio; para deploy
-van al dashboard de Trigger (Environment Variables).
+`trigger dev` loads `.env` / `.env.local` from this directory; for deploys
+they go in the Trigger dashboard (Environment Variables).
 
-El project ref no es secreto y va literal en `trigger.config.ts` (el CLI
-evalúa el config antes de cargar los `.env`).
+The project ref is not a secret and lives literally in `trigger.config.ts`
+(the CLI evaluates the config before loading `.env` files).
 
 ```
-TRIGGER_SECRET_KEY=tr_dev_...   # solo para scripts que disparan tasks
+TRIGGER_SECRET_KEY=tr_dev_...   # only for scripts that trigger tasks
 CLICKHOUSE_URL=https://...:8443
 CLICKHOUSE_USER=...
 CLICKHOUSE_PASSWORD=...

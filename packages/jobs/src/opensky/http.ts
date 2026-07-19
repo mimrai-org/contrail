@@ -1,15 +1,16 @@
-/** Transporte HTTP con timeout, señal de cancelación y retry con backoff
- * para errores de red y 5xx (JOBS-03/07). 4xx nunca se reintenta: es una
- * respuesta del protocolo que debe decidir el caller (429 → rotación). */
+/** HTTP transport with per-request timeout, cancellation signal and
+ * backoff retries for network errors and 5xx (JOBS-03/07). 4xx is never
+ * retried: it is a protocol response the caller must decide on
+ * (429 → rotation policy). */
 
 export interface FetchRetryOptions {
   fetchImpl?: typeof fetch;
-  /** Intentos totales, incluido el primero. */
+  /** Total attempts, including the first one. */
   attempts?: number;
   baseDelayMs?: number;
-  /** Timeout por intento (un fetch colgado no debe comerse el maxDuration). */
+  /** Per-attempt timeout (a hung fetch must not eat into maxDuration). */
   timeoutMs?: number;
-  /** Señal del run de Trigger: cancela el request al cancelar el run. */
+  /** Trigger run signal: cancels the request when the run is cancelled. */
   signal?: AbortSignal;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -42,7 +43,7 @@ export async function fetchWithRetry(
       if (response.status < 500 || attempt === attempts - 1) return response;
       lastError = new Error(`HTTP ${response.status}`);
     } catch (error) {
-      // Cancelación externa: no es un fallo del endpoint, no se reintenta.
+      // External cancellation is not an endpoint failure: do not retry.
       if (options.signal?.aborted) throw options.signal.reason;
       lastError = error;
     }

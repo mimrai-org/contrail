@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { mapStateVectors } from "../src/opensky/map-states";
 
-// Vector posicional real de /states/all (índices 0–16, doc REST de OpenSky).
+// Real /states/all positional vector (indices 0-16, OpenSky REST docs).
 const full = [
   "a835af", // 0 icao24
-  "UAL123  ", // 1 callsign (con padding)
+  "UAL123  ", // 1 callsign (padded)
   "United States", // 2 origin_country
   1753000000, // 3 time_position
   1753000010, // 4 last_contact
@@ -25,7 +25,7 @@ const full = [
 const TIME = 1753000015;
 
 describe("mapStateVectors", () => {
-  test("mapea un vector completo a StateInsert con ts del poll", () => {
+  test("maps a full vector to StateInsert with the poll's ts", () => {
     const rows = mapStateVectors(TIME, [full]);
     expect(rows).toEqual([
       {
@@ -45,7 +45,7 @@ describe("mapStateVectors", () => {
     ]);
   });
 
-  test("descarta vectores sin posición (lat o lon null)", () => {
+  test("discards vectors without a position (null lat or lon)", () => {
     const noLon = [...full];
     noLon[5] = null;
     const noLat = [...full];
@@ -53,7 +53,7 @@ describe("mapStateVectors", () => {
     expect(mapStateVectors(TIME, [noLon, noLat, full])).toHaveLength(1);
   });
 
-  test("telemetría ausente queda null (no se inventan ceros) y on_ground true → 1", () => {
+  test("missing telemetry stays null (no invented zeros) and on_ground true → 1", () => {
     const sparse = [...full];
     sparse[7] = null; // baro_altitude
     sparse[8] = true; // on_ground
@@ -72,19 +72,19 @@ describe("mapStateVectors", () => {
     });
   });
 
-  test("una altitud 0 real se conserva como 0, no como null", () => {
+  test("a real 0 altitude is kept as 0, not null", () => {
     const grounded = [...full];
     grounded[7] = 0;
     expect(mapStateVectors(TIME, [grounded])[0]?.baro_altitude).toBe(0);
   });
 
-  test("callsign null queda como cadena vacía", () => {
+  test("null callsign becomes an empty string", () => {
     const anon = [...full];
     anon[1] = null;
     expect(mapStateVectors(TIME, [anon])[0]?.callsign).toBe("");
   });
 
-  test("states null (respuesta vacía de OpenSky) → sin filas", () => {
+  test("null states (empty OpenSky response) → no rows", () => {
     expect(mapStateVectors(TIME, null)).toEqual([]);
   });
 });

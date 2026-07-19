@@ -30,11 +30,11 @@ function numberHeader(response: Response, name: string): number | null {
 }
 
 /**
- * Un Live Poll a /states/all con Bounding Box. Red y 5xx se reintentan con
- * backoff dentro de fetchWithRetry; los estados HTTP esperables (401/403/429)
- * se devuelven como resultado tipado para que la política de rotación decida.
- * Un `http_error` ya agotó sus reintentos. Un 200 malformado lanza
- * ProtocolError (jamás cuenta como poll vacío exitoso).
+ * One Live Poll against /states/all with a Bounding Box. Network errors and
+ * 5xx are retried with backoff inside fetchWithRetry; the expected HTTP
+ * statuses (401/403/429) come back as a typed result so the rotation policy
+ * can decide. An `http_error` has already exhausted its retries. A malformed
+ * 200 throws ProtocolError (it never counts as a successful empty poll).
  */
 export async function fetchStatesAll(
   token: string,

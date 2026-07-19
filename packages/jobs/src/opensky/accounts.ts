@@ -11,20 +11,21 @@ function readPair(
   const clientId = env[idKey];
   const clientSecret = env[secretKey];
   if (clientId && clientSecret) return { label, clientId, clientSecret };
-  // Media credencial no es "cuenta ausente": es config rota, y callarla
-  // degradaría la cadencia a 90 s sin avisar (JOBS-09).
+  // Half a credential is not "no account": it is broken config, and staying
+  // silent would degrade the cadence to 90 s without warning (JOBS-09).
   if (clientId || clientSecret) {
     const missing = clientId ? secretKey : idKey;
     throw new Error(
-      `Credencial de OpenSky incompleta: falta ${missing} (su pareja sí está definida)`,
+      `Incomplete OpenSky credential: ${missing} is missing (its counterpart is set)`,
     );
   }
   return null;
 }
 
 /**
- * Lee las cuentas de OpenSky del entorno (ADR-0005: hasta dos, en round-robin).
- * Lanza ante pares parciales; devuelve [] solo si no hay ninguna variable.
+ * Reads the OpenSky accounts from the environment (ADR-0005: up to two, in
+ * round-robin). Throws on partial pairs; returns [] only when no variable
+ * is set at all.
  */
 export function accountsFromEnv(env: Env = process.env): OpenSkyAccount[] {
   return [

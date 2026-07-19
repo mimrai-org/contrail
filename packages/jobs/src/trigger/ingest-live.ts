@@ -16,12 +16,12 @@ import { mapStateVectors } from "../opensky/map-states";
 import { AccountRotation, type PollOutcome } from "../opensky/rotation";
 import { TokenManager } from "../opensky/token-manager";
 
-/** Live Polls por run (~30 min a 45 s); después el run se auto-encadena para
- * que cada run quede acotado y legible en el dashboard. */
+/** Live Polls per run (~30 min at 45 s); the run then self-chains so each
+ * run stays bounded and readable in the dashboard. */
 const DEFAULT_POLLS_PER_RUN = 40;
 
-/** Errores duros (red agotada, protocolo, ClickHouse) seguidos que tumban el
- * attempt y dejan que Trigger aplique su retry con backoff. */
+/** Consecutive hard errors (network exhausted, protocol, ClickHouse) that
+ * fail the attempt and let Trigger apply its retry with backoff. */
 const MAX_CONSECUTIVE_HARD_ERRORS = 5;
 
 const rotationStateSchema = z.object({
@@ -38,13 +38,13 @@ export const ingestLive = schemaTask({
   id: INGEST_TASK_ID,
   schema: z.object({
     polls: z.number().int().min(1).max(200).default(DEFAULT_POLLS_PER_RUN),
-    /** Estado de rotación heredado del run anterior (JOBS-04): Retry-After,
-     * fallos por cuenta y posición del round-robin cruzan el encadenado. */
+    /** Rotation state inherited from the previous run (JOBS-04): Retry-After,
+     * per-account failures and the round-robin position cross the chaining. */
     rotation: rotationStateSchema.optional(),
   }),
-  // La queue serializa la ejecución activa, pero libera el slot durante los
-  // waits (checkpoint) — NO es un singleton. La unicidad lógica de la cadena
-  // la garantizan las idempotency keys + el watchdog reconciliador (JOBS-01).
+  // The queue serializes active execution but releases its slot during waits
+  // (checkpoint) — it is NOT a singleton. Logical chain uniqueness comes from
+  // idempotency keys + the reconciling watchdog (JOBS-01).
   queue: { concurrencyLimit: 1 },
   machine: "micro",
   maxDuration: 600,
@@ -56,14 +56,14 @@ export const ingestLive = schemaTask({
     try {
       accounts = accountsFromEnv();
     } catch (error) {
-      // Config rota: sin retries y sin recovery (ver onFailure).
+      // Broken config: no retries and no recovery (see onFailure).
       throw new AbortTaskRunError(
         error instanceof Error ? error.message : String(error),
       );
     }
     if (accounts.length === 0) {
       throw new AbortTaskRunError(
-        "Sin credenciales de OpenSky: define OPENSKY_CLIENT_ID/OPENSKY_CLIENT_SECRET (y _2) en el entorno",
+        "No OpenSky credentials: set OPENSKY_CLIENT_ID/OPENSKY_CLIENT_SECRET (and _2) in the environment",
       );
     }
     const managers = accounts.map((account) => new TokenManager(account));
@@ -80,7 +80,7 @@ export const ingestLive = schemaTask({
       const index = rotation.next(nowMs);
 
       if (index === null) {
-        logger.warn("Sin cuentas de OpenSky disponibles; esperando", {
+        logger.warn("No OpenSky account available; waiting", {
           cadenceS: rotation.cadenceSeconds(nowMs),
         });
       } else {
@@ -89,13 +89,13 @@ export const ingestLive = schemaTask({
           const inserted = await pollOnce(manager, rotation, index, signal);
           if (inserted !== null) {
             insertedTotal += inserted;
-            // Solo un poll con datos demuestra que el sistema completo
-            // funciona; un 429/403 no resetea el circuito (JOBS-03).
+            // Only a poll with data proves the whole pipeline works; a
+            // 429/403 does not reset the circuit (JOBS-03).
             hardErrors = 0;
           }
         } catch (error) {
           hardErrors += 1;
-          logger.error("Live Poll falló con error duro", {
+          logger.error("Live Poll failed with a hard error", {
             account: manager.account.label,
             consecutive: hardErrors,
             error: error instanceof Error ? error.message : String(error),
@@ -112,8 +112,8 @@ export const ingestLive = schemaTask({
       await wait.for({ seconds: rotation.cadenceSeconds(Date.now()) });
     }
 
-    // Siguiente eslabón: idempotente por run para que un retry del attempt no
-    // pueda crear un segundo sucesor (JOBS-06), heredando la rotación.
+    // Next link in the chain: idempotent per run so an attempt retry can
+    // never create a second successor (JOBS-06), inheriting the rotation.
     const successorKey = await idempotencyKeys.create(`succ-${ctx.run.id}`, {
       scope: "global",
     });
@@ -124,14 +124,14 @@ export const ingestLive = schemaTask({
     return { polls: payload.polls, inserted: insertedTotal, nextRunId: next.id };
   },
   onFailure: async ({ payload, error, ctx }) => {
-    // Config rota (AbortTaskRunError) no se reencadena: sería un crash-loop.
-    // Ojo: este hook NO cubre Crashed/System failure/Canceled/maxDuration —
-    // de esos estados rescata el watchdog (JOBS-02).
+    // Broken config (AbortTaskRunError) is not re-chained: that would be a
+    // crash-loop. Note this hook does NOT cover Crashed/System failure/
+    // Canceled/maxDuration — the watchdog rescues those states (JOBS-02).
     const aborted =
       error instanceof AbortTaskRunError ||
       (error instanceof Error && error.name === "AbortTaskRunError");
     if (aborted) return;
-    logger.warn("Run de ingesta fallido; se reencadena en 5 min");
+    logger.warn("Ingest run failed; re-chaining in 5 min");
     const recoveryKey = await idempotencyKeys.create(`recover-${ctx.run.id}`, {
       scope: "global",
     });
@@ -142,10 +142,11 @@ export const ingestLive = schemaTask({
   },
 });
 
-/** Un Live Poll completo: token → /states/all → mapeo → INSERT. Devuelve las
- * filas insertadas, o null si el poll no produjo datos (rate limit, 403...).
- * Lanza en errores duros: red agotada, 5xx tras reintentos, protocolo roto,
- * fallo de ClickHouse — el loop los cuenta hacia el circuito global. */
+/** One full Live Poll: token → /states/all → mapping → INSERT. Returns the
+ * inserted row count, or null when the poll produced no data (rate limit,
+ * 403...). Throws on hard errors: network exhausted, 5xx after retries,
+ * broken protocol, ClickHouse failure — the loop counts those against the
+ * global circuit. */
 async function pollOnce(
   manager: TokenManager,
   rotation: AccountRotation,
@@ -156,7 +157,7 @@ async function pollOnce(
     signal,
   });
   if (result.kind === "unauthorized") {
-    // Token caducado antes de tiempo: refresh y un único reintento.
+    // Token expired early: refresh and retry exactly once.
     manager.invalidate();
     result = await fetchStatesAll(await manager.getToken(signal), CONUS_BBOX, {
       signal,
@@ -167,14 +168,14 @@ async function pollOnce(
   if (outcome) rotation.report(index, outcome, Date.now());
 
   if (result.kind === "http_error") {
-    // fetchWithRetry ya agotó backoff con 5xx: esto es un error duro, no un
-    // poll "sin datos" exitoso (JOBS-03).
+    // fetchWithRetry already exhausted its backoff on 5xx: this is a hard
+    // error, not a successful "no data" poll (JOBS-03).
     throw new Error(
-      `OpenSky respondió HTTP ${result.status} tras agotar los reintentos`,
+      `OpenSky responded HTTP ${result.status} after exhausting retries`,
     );
   }
   if (result.kind !== "ok") {
-    logger.warn("Live Poll sin datos", {
+    logger.warn("Live Poll returned no data", {
       account: manager.account.label,
       result,
     });
@@ -183,7 +184,7 @@ async function pollOnce(
 
   const rows = mapStateVectors(result.time, result.states);
   await insertStates(rows);
-  logger.info("Live Poll insertado", {
+  logger.info("Live Poll inserted", {
     account: manager.account.label,
     aircraft: rows.length,
     ts: result.time,
@@ -200,10 +201,10 @@ function toOutcome(
       return { kind: "ok" };
     case "rate_limited":
       return { kind: "rate_limited", retryAfterS: result.retryAfterS };
-    case "unauthorized": // persistente tras el refresh → credencial mala
+    case "unauthorized": // persistent after the refresh → bad credential
     case "forbidden":
       return { kind: "forbidden" };
-    case "http_error": // 5xx agotado: sistémico, ni penaliza ni resetea la cuenta
+    case "http_error": // exhausted 5xx: systemic, neither penalizes nor resets the account
       return null;
   }
 }

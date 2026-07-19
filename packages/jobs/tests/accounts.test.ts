@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { accountsFromEnv } from "../src/opensky/accounts";
 
 describe("accountsFromEnv", () => {
-  test("dos pares completos → dos cuentas en orden", () => {
+  test("two complete pairs → two accounts in order", () => {
     const accounts = accountsFromEnv({
       OPENSKY_CLIENT_ID: "a",
       OPENSKY_CLIENT_SECRET: "sa",
@@ -12,7 +12,7 @@ describe("accountsFromEnv", () => {
     expect(accounts.map((a) => a.label)).toEqual(["opensky-1", "opensky-2"]);
   });
 
-  test("solo el primer par → una cuenta", () => {
+  test("only the first pair → one account", () => {
     const accounts = accountsFromEnv({
       OPENSKY_CLIENT_ID: "a",
       OPENSKY_CLIENT_SECRET: "sa",
@@ -20,11 +20,11 @@ describe("accountsFromEnv", () => {
     expect(accounts).toHaveLength(1);
   });
 
-  test("sin variables → lista vacía (el task decide abortar)", () => {
+  test("no variables → empty list (the task decides to abort)", () => {
     expect(accountsFromEnv({})).toEqual([]);
   });
 
-  test("un par parcial lanza nombrando la variable ausente (JOBS-09)", () => {
+  test("a partial pair throws naming the missing variable (JOBS-09)", () => {
     expect(() =>
       accountsFromEnv({ OPENSKY_CLIENT_ID: "a" }),
     ).toThrow(/OPENSKY_CLIENT_SECRET/);
@@ -37,14 +37,14 @@ describe("accountsFromEnv", () => {
     ).toThrow(/OPENSKY_CLIENT_ID_2/);
   });
 
-  test("el error nunca incluye el valor del secret definido", () => {
+  test("the error never includes the value of the secret that is set", () => {
     let message = "";
     try {
-      accountsFromEnv({ OPENSKY_CLIENT_SECRET: "super-secreto" });
+      accountsFromEnv({ OPENSKY_CLIENT_SECRET: "super-secret-value" });
     } catch (error) {
       message = error instanceof Error ? error.message : String(error);
     }
-    expect(message).not.toContain("super-secreto");
+    expect(message).not.toContain("super-secret-value");
     expect(message).toContain("OPENSKY_CLIENT_ID");
   });
 });

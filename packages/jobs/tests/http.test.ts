@@ -10,7 +10,7 @@ function sequenceFetch(outcomes: (Response | Error)[]): {
   const fetchImpl = (async () => {
     calls.push(i);
     const outcome = outcomes[i++];
-    if (!outcome) throw new Error("fetch inesperado");
+    if (!outcome) throw new Error("unexpected fetch");
     if (outcome instanceof Error) throw outcome;
     return outcome;
   }) as unknown as typeof fetch;
@@ -29,7 +29,7 @@ function noSleep(): { delays: number[]; sleep: (ms: number) => Promise<void> } {
 }
 
 describe("fetchWithRetry", () => {
-  test("reintenta errores de red con backoff exponencial", async () => {
+  test("retries network errors with exponential backoff", async () => {
     const { calls, fetchImpl } = sequenceFetch([
       new Error("ECONNRESET"),
       new Error("ETIMEDOUT"),
@@ -43,7 +43,7 @@ describe("fetchWithRetry", () => {
     expect(delays).toEqual([500, 1000]);
   });
 
-  test("reintenta 5xx y devuelve la respuesta buena", async () => {
+  test("retries 5xx and returns the good response", async () => {
     const { calls, fetchImpl } = sequenceFetch([
       new Response("boom", { status: 503 }),
       new Response("ok", { status: 200 }),
@@ -55,7 +55,7 @@ describe("fetchWithRetry", () => {
     expect(calls).toHaveLength(2);
   });
 
-  test("agotados los intentos devuelve el último 5xx (el caller decide)", async () => {
+  test("once attempts are exhausted it returns the last 5xx (caller decides)", async () => {
     const { calls, fetchImpl } = sequenceFetch([
       new Response("a", { status: 500 }),
       new Response("b", { status: 502 }),
@@ -68,7 +68,7 @@ describe("fetchWithRetry", () => {
     expect(calls).toHaveLength(3);
   });
 
-  test("4xx (incluido 429) no se reintenta", async () => {
+  test("4xx (including 429) is never retried", async () => {
     const { calls, fetchImpl } = sequenceFetch([
       new Response("limit", { status: 429 }),
     ]);
@@ -80,7 +80,7 @@ describe("fetchWithRetry", () => {
     expect(delays).toEqual([]);
   });
 
-  test("un error de red persistente lanza tras agotar intentos", async () => {
+  test("a persistent network error throws after exhausting attempts", async () => {
     const { calls, fetchImpl } = sequenceFetch([
       new Error("ECONNRESET"),
       new Error("ECONNRESET"),
@@ -94,10 +94,10 @@ describe("fetchWithRetry", () => {
     expect(calls.length).toBeLessThanOrEqual(3);
   });
 
-  test("una señal ya abortada corta sin llamar a fetch", async () => {
+  test("an already-aborted signal bails out without calling fetch", async () => {
     const { calls, fetchImpl } = sequenceFetch([]);
     const controller = new AbortController();
-    controller.abort(new Error("run cancelado"));
+    controller.abort(new Error("run cancelled"));
 
     expect(
       fetchWithRetry(
@@ -105,7 +105,7 @@ describe("fetchWithRetry", () => {
         {},
         { fetchImpl, signal: controller.signal, sleep: noSleep().sleep },
       ),
-    ).rejects.toThrow("run cancelado");
+    ).rejects.toThrow("run cancelled");
     expect(calls).toHaveLength(0);
   });
 });

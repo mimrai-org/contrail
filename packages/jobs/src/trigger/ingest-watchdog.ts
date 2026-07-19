@@ -3,10 +3,11 @@ import { ACTIVE_RUN_STATUSES, INGEST_TASK_ID } from "../chain";
 import { ingestLive } from "./ingest-live";
 
 /**
- * Reconciliador de la cadena de Ingestión (JOBS-01/02): el autoencadenado y
- * onFailure no cubren Crashed, System failure, Canceled ni maxDuration. Cada
- * 5 min comprueba si existe un run vivo de ingest-live; si no, arranca uno.
- * Idempotente por tick de cron: un retry del watchdog no duplica cadenas.
+ * Reconciler for the Ingestion chain (JOBS-01/02): self-chaining and
+ * onFailure do not cover Crashed, System failure, Canceled or maxDuration.
+ * Every 5 min it checks whether a live ingest-live run exists; if not, it
+ * starts one. Idempotent per cron tick: a watchdog retry cannot duplicate
+ * chains.
  */
 export const ingestWatchdog = schedules.task({
   id: "ingest-watchdog",
@@ -18,14 +19,14 @@ export const ingestWatchdog = schedules.task({
       status: [...ACTIVE_RUN_STATUSES],
       limit: 10,
     })) {
-      logger.info("Cadena de ingesta viva", {
+      logger.info("Ingestion chain alive", {
         runId: run.id,
         status: run.status,
       });
       return { healthy: true, activeRun: run.id };
     }
 
-    logger.warn("Cadena de ingesta ausente; arrancando una nueva");
+    logger.warn("Ingestion chain missing; starting a new one");
     const key = await idempotencyKeys.create(
       `watchdog-${payload.timestamp.getTime()}`,
       { scope: "global" },

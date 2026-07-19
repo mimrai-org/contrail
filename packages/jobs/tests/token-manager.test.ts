@@ -32,14 +32,14 @@ function recordingFetch(responses: Response[]): {
       contentType: new Headers(init?.headers).get("Content-Type"),
     });
     const next = responses.shift();
-    if (!next) throw new Error("fetch inesperado");
+    if (!next) throw new Error("unexpected fetch");
     return next;
   }) as typeof fetch;
   return { calls, fetchImpl };
 }
 
 describe("TokenManager", () => {
-  test("pide el token con client-credentials form-encoded", async () => {
+  test("requests the token with form-encoded client credentials", async () => {
     const { calls, fetchImpl } = recordingFetch([tokenResponse("tok1")]);
     const manager = new TokenManager(account, { fetchImpl, now: () => 0 });
 
@@ -57,7 +57,7 @@ describe("TokenManager", () => {
     expect(params.get("client_secret")).toBe("secret-a");
   });
 
-  test("cachea el token hasta el margen previo a expires_in", async () => {
+  test("caches the token until the margin before expires_in", async () => {
     let now = 0;
     const { calls, fetchImpl } = recordingFetch([
       tokenResponse("tok1", 1800),
@@ -66,16 +66,16 @@ describe("TokenManager", () => {
     const manager = new TokenManager(account, { fetchImpl, now: () => now });
 
     await manager.getToken();
-    now = 1_739_000; // 1739 s: dentro de 1800 - 60 de margen
+    now = 1_739_000; // 1739 s: within 1800 minus the 60 s margin
     expect(await manager.getToken()).toBe("tok1");
     expect(calls).toHaveLength(1);
 
-    now = 1_741_000; // pasado el margen → refresh
+    now = 1_741_000; // past the margin → refresh
     expect(await manager.getToken()).toBe("tok2");
     expect(calls).toHaveLength(2);
   });
 
-  test("invalidate() fuerza un token nuevo (caso 401)", async () => {
+  test("invalidate() forces a fresh token (401 case)", async () => {
     const { calls, fetchImpl } = recordingFetch([
       tokenResponse("tok1"),
       tokenResponse("tok2"),
@@ -88,14 +88,14 @@ describe("TokenManager", () => {
     expect(calls).toHaveLength(2);
   });
 
-  test("una respuesta no-2xx lanza con el label de la cuenta", async () => {
+  test("a non-2xx response throws naming the account label", async () => {
     const { fetchImpl } = recordingFetch([new Response("nope", { status: 400 })]);
     const manager = new TokenManager(account, { fetchImpl, now: () => 0 });
 
     expect(manager.getToken()).rejects.toThrow(/opensky-1.*400/);
   });
 
-  test("la caché nunca sobrevive a un expires_in corto (JOBS-08)", async () => {
+  test("the cache never outlives a short expires_in (JOBS-08)", async () => {
     let now = 0;
     const { calls, fetchImpl } = recordingFetch([
       tokenResponse("tok1", 10),
@@ -104,19 +104,19 @@ describe("TokenManager", () => {
     const manager = new TokenManager(account, { fetchImpl, now: () => now });
 
     await manager.getToken();
-    now = 4_000; // margen acotado a ttl/2 = 5 s → sigue cacheado a los 4 s
+    now = 4_000; // margin capped at ttl/2 = 5 s → still cached at 4 s
     expect(await manager.getToken()).toBe("tok1");
-    now = 6_000; // a los 6 s ya refresca: jamás usa un token de 10 s caducado
+    now = 6_000; // at 6 s it refreshes: never serves an expired 10 s token
     expect(await manager.getToken()).toBe("tok2");
     expect(calls).toHaveLength(2);
   });
 
-  test("un cuerpo de token malformado lanza ProtocolError", async () => {
+  test("a malformed token body throws ProtocolError", async () => {
     const { fetchImpl } = recordingFetch([
       new Response(JSON.stringify({ access_token: "tok" }), { status: 200 }),
     ]);
     const manager = new TokenManager(account, { fetchImpl, now: () => 0 });
 
-    expect(manager.getToken()).rejects.toThrow(/malformada/);
+    expect(manager.getToken()).rejects.toThrow(/Malformed/);
   });
 });

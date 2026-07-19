@@ -2,7 +2,7 @@ import { fetchWithRetry } from "./http";
 import { parseTokenBody } from "./parse";
 
 export interface OpenSkyAccount {
-  /** Nombre corto para logs y métricas; nunca el client_id real. */
+  /** Short name for logs and metrics; never the real client_id. */
   label: string;
   clientId: string;
   clientSecret: string;
@@ -11,9 +11,9 @@ export interface OpenSkyAccount {
 export const TOKEN_URL =
   "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token";
 
-/** Margen de renovación previo al expires_in real (~30 min) para no pillar un
- * token al borde de caducar a mitad de request. Con TTLs cortos el margen se
- * acota a la mitad del TTL: la caché nunca sobrevive al token (JOBS-08). */
+/** Refresh margin ahead of the real expires_in (~30 min) so we never grab a
+ * token about to expire mid-request. For short TTLs the margin is capped at
+ * half the TTL: the cache can never outlive the token (JOBS-08). */
 const REFRESH_MARGIN_S = 60;
 
 export interface TokenManagerOptions {
@@ -27,9 +27,10 @@ interface CachedToken {
 }
 
 /**
- * OAuth2 client-credentials de OpenSky, con caché por cuenta. `expires_in` de
- * la respuesta es la fuente de verdad del TTL (la doc dice 30 min, pero no se
- * hardcodea). Ante un 401 del API el llamante debe `invalidate()` y reintentar.
+ * OpenSky OAuth2 client-credentials flow, with a per-account cache. The
+ * response's `expires_in` is the source of truth for the TTL (the docs say
+ * 30 min, but it is not hardcoded). On a 401 from the API the caller must
+ * `invalidate()` and retry once.
  */
 export class TokenManager {
   private cache: CachedToken | null = null;
@@ -60,7 +61,7 @@ export class TokenManager {
     );
     if (!response.ok) {
       throw new Error(
-        `Token OAuth2 falló para ${this.account.label}: HTTP ${response.status}`,
+        `OAuth2 token request failed for ${this.account.label}: HTTP ${response.status}`,
       );
     }
     const { accessToken, expiresInS } = parseTokenBody(await response.json());

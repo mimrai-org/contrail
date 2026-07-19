@@ -8,7 +8,7 @@ function healthyRotation(accounts = 2): AccountRotation {
 }
 
 describe("AccountRotation", () => {
-  test("alterna las cuentas en round-robin con cadencia base 45 s", () => {
+  test("alternates accounts round-robin at the 45 s base cadence", () => {
     const rotation = healthyRotation();
     expect(rotation.next(0)).toBe(0);
     expect(rotation.next(0)).toBe(1);
@@ -17,7 +17,7 @@ describe("AccountRotation", () => {
     expect(rotation.cadenceSeconds(0)).toBe(45);
   });
 
-  test("un 429 con Retry-After aparta esa cuenta y degrada a 90 s", () => {
+  test("a 429 with Retry-After puts the account aside and degrades to 90 s", () => {
     const rotation = healthyRotation();
     rotation.report(1, { kind: "rate_limited", retryAfterS: 300 }, 0);
 
@@ -25,44 +25,44 @@ describe("AccountRotation", () => {
     expect(rotation.next(0)).toBe(0);
     expect(rotation.cadenceSeconds(0)).toBe(90);
 
-    // pasado el Retry-After vuelve al round-robin completo
+    // past the Retry-After the full round-robin resumes
     const later = 301_000;
     expect(rotation.cadenceSeconds(later)).toBe(45);
     const picks = [rotation.next(later), rotation.next(later)];
     expect(picks.sort()).toEqual([0, 1]);
   });
 
-  test("fallos 403 sostenidos deshabilitan la cuenta un rato largo", () => {
+  test("sustained 403 failures disable the account for a long while", () => {
     const rotation = healthyRotation();
     rotation.report(0, { kind: "forbidden" }, 0);
     rotation.report(0, { kind: "forbidden" }, 0);
-    // por debajo del umbral la cuenta sigue en la rotación
+    // below the threshold the account stays in the rotation
     expect(new Set([rotation.next(0), rotation.next(0)])).toEqual(
       new Set([0, 1]),
     );
 
     rotation.report(0, { kind: "forbidden" }, 0);
-    // umbral (3) alcanzado → fuera 15 min
+    // threshold (3) reached → out for 15 min
     expect(rotation.next(0)).toBe(1);
     expect(rotation.next(14 * MIN)).toBe(1);
     expect(rotation.cadenceSeconds(14 * MIN)).toBe(90);
     expect(rotation.cadenceSeconds(16 * MIN)).toBe(45);
   });
 
-  test("un poll ok resetea el contador de fallos de la cuenta", () => {
+  test("an ok poll resets the account's failure counter", () => {
     const rotation = healthyRotation();
     rotation.report(0, { kind: "forbidden" }, 0);
     rotation.report(0, { kind: "forbidden" }, 0);
     rotation.report(0, { kind: "ok" }, 0);
     rotation.report(0, { kind: "forbidden" }, 0);
     rotation.report(0, { kind: "forbidden" }, 0);
-    // sin el reset esto habría sido el 4º/5º fallo consecutivo
+    // without the reset this would have been the 4th/5th consecutive failure
     expect(new Set([rotation.next(0), rotation.next(0)])).toEqual(
       new Set([0, 1]),
     );
   });
 
-  test("sin cuentas disponibles: next() null y cadencia hasta la primera reactivación", () => {
+  test("no account available: next() is null and cadence waits for the first re-enable", () => {
     const rotation = healthyRotation();
     rotation.report(0, { kind: "rate_limited", retryAfterS: 600 }, 0);
     rotation.report(1, { kind: "rate_limited", retryAfterS: 300 }, 0);
@@ -71,7 +71,7 @@ describe("AccountRotation", () => {
     expect(rotation.cadenceSeconds(0)).toBe(300);
   });
 
-  test("la espera sin cuentas nunca baja de la cadencia degradada", () => {
+  test("the no-account wait never drops below the degraded cadence", () => {
     const rotation = healthyRotation();
     rotation.report(0, { kind: "rate_limited", retryAfterS: 30 }, 0);
     rotation.report(1, { kind: "rate_limited", retryAfterS: 10 }, 0);
@@ -79,27 +79,27 @@ describe("AccountRotation", () => {
     expect(rotation.cadenceSeconds(0)).toBe(90);
   });
 
-  test("con una sola cuenta configurada la cadencia es la degradada", () => {
+  test("with a single configured account the cadence is the degraded one", () => {
     const rotation = healthyRotation(1);
     expect(rotation.next(0)).toBe(0);
     expect(rotation.cadenceSeconds(0)).toBe(90);
   });
 
-  test("el estado sobrevive al límite de run: 429 restaurado sigue vigente (JOBS-04)", () => {
+  test("state survives the run boundary: a restored 429 still holds (JOBS-04)", () => {
     const rotation = healthyRotation();
-    rotation.next(0); // round-robin en 1
+    rotation.next(0); // round-robin at 1
     rotation.report(1, { kind: "rate_limited", retryAfterS: 600 }, 0);
 
     const restored = new AccountRotation({ accountCount: 2 }, rotation.snapshot());
-    // la cuenta 1 sigue apartada en el run sucesor
+    // account 1 stays aside in the successor run
     expect(restored.next(100_000)).toBe(0);
     expect(restored.next(100_000)).toBe(0);
     expect(restored.cadenceSeconds(100_000)).toBe(90);
-    // y vuelve cuando el Retry-After original expira
+    // and comes back once the original Retry-After expires
     expect(restored.cadenceSeconds(601_000)).toBe(45);
   });
 
-  test("el round-robin continúa donde quedó tras restaurar", () => {
+  test("the round-robin resumes where it left off after a restore", () => {
     const rotation = healthyRotation();
     expect(rotation.next(0)).toBe(0);
 
@@ -108,7 +108,7 @@ describe("AccountRotation", () => {
     expect(restored.next(0)).toBe(0);
   });
 
-  test("un snapshot con número distinto de cuentas se ignora", () => {
+  test("a snapshot with a different account count is ignored", () => {
     const rotation = healthyRotation();
     rotation.report(0, { kind: "rate_limited", retryAfterS: 600 }, 0);
 
@@ -119,13 +119,13 @@ describe("AccountRotation", () => {
     expect(restored.next(0)).toBe(0);
   });
 
-  test("un 429 sin Retry-After usa el fallback conservador", () => {
+  test("a 429 without Retry-After uses the conservative fallback", () => {
     const rotation = healthyRotation();
     rotation.report(1, { kind: "rate_limited", retryAfterS: null }, 0);
-    // 15 min después sigue fuera (fallback 30 min)
+    // 15 min later it is still out (30 min fallback)
     expect(rotation.next(15 * MIN)).toBe(0);
     expect(rotation.next(15 * MIN)).toBe(0);
-    // 31 min después ya volvió
+    // 31 min later it is back
     const later = 31 * MIN;
     const picks = [rotation.next(later), rotation.next(later)];
     expect(picks.sort()).toEqual([0, 1]);

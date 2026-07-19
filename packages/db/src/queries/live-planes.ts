@@ -6,11 +6,11 @@ export interface LivePlaneRow {
   origin_country: string;
   lon: number;
   lat: number;
-  /** null = telemetría ausente en el State Vector (no es 0). */
+  /** null = telemetry absent from the State Vector (it is not 0). */
   geo_altitude: number | null;
   velocity: number | null;
   heading: number | null;
-  /** Epoch en segundos UTC del State Vector. */
+  /** Epoch in UTC seconds of the State Vector. */
   ts: number;
 }
 
@@ -23,11 +23,11 @@ export interface BoundingBoxParams {
 
 export interface LivePlanesParams {
   bbox?: BoundingBoxParams;
-  /** Ventana hacia atrás; con cadencia de ingesta de 45 s, 90 s garantiza ≥1 poll. */
+  /** Lookback window; at the 45 s ingestion cadence, 90 s guarantees ≥1 poll. */
   sinceSeconds?: number;
 }
 
-/** Último State Vector conocido de cada aeronave en vuelo dentro de la ventana. */
+/** Last known State Vector of each airborne aircraft within the window. */
 export async function queryLivePlanes({
   bbox,
   sinceSeconds = 90,

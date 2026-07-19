@@ -1,11 +1,11 @@
-/** Identidad de la cadena de Ingestión, compartida por task, watchdog y
- * scripts sin importar código de tasks (evita bundlearlos en los scripts). */
+/** Identity of the Ingestion chain, shared by the task, the watchdog and the
+ * scripts without importing task code (keeps tasks out of script bundles). */
 
 export const INGEST_TASK_ID = "ingest-live";
 
-/** Estados de run "vivos" según el RunStatus del SDK 4.5.4: si existe un run
- * de ingest-live en cualquiera de ellos, la cadena está sana y arrancar otra
- * duplicaría el gasto de créditos (JOBS-01/02). */
+/** "Alive" run states per the SDK 4.5.4 RunStatus enum: if an ingest-live
+ * run exists in any of them the chain is healthy, and starting another one
+ * would double the OpenSky credit spend (JOBS-01/02). */
 export const ACTIVE_RUN_STATUSES = [
   "PENDING_VERSION",
   "QUEUED",

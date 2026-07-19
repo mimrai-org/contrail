@@ -5,15 +5,15 @@ export type PollOutcome =
 
 export interface RotationOptions {
   accountCount: number;
-  /** Cadencia con ≥2 cuentas sanas (ADR-0005: 45 s). */
+  /** Cadence with ≥2 healthy accounts (ADR-0005: 45 s). */
   baseCadenceS?: number;
-  /** Cadencia con una sola cuenta disponible (ADR-0005: 90 s). */
+  /** Cadence with a single available account (ADR-0005: 90 s). */
   degradedCadenceS?: number;
-  /** Fallos consecutivos que apartan una cuenta. */
+  /** Consecutive failures that put an account aside. */
   failuresToDisable?: number;
-  /** Cuánto queda apartada una cuenta al superar el umbral. */
+  /** How long an account stays aside after crossing the threshold. */
   disableMs?: number;
-  /** Espera si un 429 no trae X-Rate-Limit-Retry-After-Seconds. */
+  /** Wait when a 429 carries no X-Rate-Limit-Retry-After-Seconds. */
   rateLimitFallbackS?: number;
 }
 
@@ -22,21 +22,21 @@ interface AccountHealth {
   disabledUntilMs: number;
 }
 
-/** Estado serializable (sin secretos) que viaja en el payload del run
- * sucesor para que Retry-After, fallos y round-robin sobrevivan al
- * autoencadenado (JOBS-04). */
+/** Serializable state (no secrets) that rides the successor run's payload so
+ * Retry-After, failure counters and the round-robin position survive
+ * self-chaining (JOBS-04). */
 export interface RotationState {
   roundRobin: number;
   accounts: AccountHealth[];
 }
 
 /**
- * Política de rotación y degradación de ADR-0005, pura y determinista: el
- * reloj entra siempre por parámetro. Round-robin entre las cuentas sanas;
- * un 429 aparta la cuenta lo que diga Retry-After; fallos sostenidos
- * (429/403) la apartan un periodo largo. La cadencia se degrada a 90 s con
- * una sola cuenta y, sin ninguna, indica cuánto esperar hasta la primera
- * reactivación.
+ * ADR-0005's rotation and degradation policy, pure and deterministic: the
+ * clock always comes in as a parameter. Round-robin across healthy accounts;
+ * a 429 puts the account aside for whatever Retry-After says; sustained
+ * failures (429/403) put it aside for a long period. The cadence degrades to
+ * 90 s with a single account and, with none, reports how long to wait until
+ * the first re-enable.
  */
 export class AccountRotation {
   private readonly baseCadenceS: number;
@@ -53,8 +53,8 @@ export class AccountRotation {
     this.failuresToDisable = options.failuresToDisable ?? 3;
     this.disableMs = options.disableMs ?? 15 * 60_000;
     this.rateLimitFallbackS = options.rateLimitFallbackS ?? 30 * 60;
-    // Un snapshot de otro número de cuentas viene de una config anterior:
-    // se descarta y se parte de cuentas sanas.
+    // A snapshot for a different number of accounts comes from an older
+    // config: discard it and start from healthy accounts.
     const restored =
       state && state.accounts.length === options.accountCount ? state : null;
     this.health = restored
@@ -73,7 +73,7 @@ export class AccountRotation {
     };
   }
 
-  /** Índice de la siguiente cuenta a usar, o null si ninguna está disponible. */
+  /** Index of the next account to use, or null when none is available. */
   next(nowMs: number): number | null {
     const enabled = this.enabledIndices(nowMs);
     if (enabled.length === 0) return null;
@@ -105,7 +105,7 @@ export class AccountRotation {
     }
   }
 
-  /** Segundos a esperar hasta el siguiente Live Poll. */
+  /** Seconds to wait until the next Live Poll. */
   cadenceSeconds(nowMs: number): number {
     const enabled = this.enabledIndices(nowMs);
     if (enabled.length >= 2) return this.baseCadenceS;

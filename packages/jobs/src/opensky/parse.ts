@@ -1,8 +1,8 @@
 import { z } from "zod";
 import type { RawStateVector } from "./map-states";
 
-/** Un 200 con cuerpo inesperado (proxy, HTML, campos ausentes) es un fallo
- * observable del protocolo, nunca un poll "vacío" exitoso (JOBS-07). */
+/** A 200 with an unexpected body (proxy page, HTML, missing fields) is an
+ * observable protocol failure, never a successful "empty" poll (JOBS-07). */
 export class ProtocolError extends Error {
   constructor(message: string) {
     super(message);
@@ -29,7 +29,7 @@ export function parseStatesBody(body: unknown): StatesBody {
   const result = statesBodySchema.safeParse(body);
   if (!result.success) {
     throw new ProtocolError(
-      `Respuesta de /states/all malformada: ${result.error.message}`,
+      `Malformed /states/all response: ${result.error.message}`,
     );
   }
   return result.data;
@@ -44,7 +44,7 @@ export function parseTokenBody(body: unknown): TokenBody {
   const result = tokenBodySchema.safeParse(body);
   if (!result.success) {
     throw new ProtocolError(
-      `Respuesta del token OAuth2 malformada: ${result.error.message}`,
+      `Malformed OAuth2 token response: ${result.error.message}`,
     );
   }
   return {

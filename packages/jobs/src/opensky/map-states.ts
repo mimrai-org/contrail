@@ -1,8 +1,8 @@
 import type { StateInsert } from "@repo/db";
 
 /**
- * Un State Vector de /states/all: array posicional (índices 0–17 según la doc
- * REST de OpenSky). Solo usamos 0–2, 5–11 y 13; el salto es intencional.
+ * A State Vector from /states/all: a positional array (indices 0-17 per the
+ * OpenSky REST docs). We only use 0-2, 5-11 and 13; the gaps are intentional.
  */
 export type RawStateVector = readonly unknown[];
 
@@ -15,10 +15,10 @@ function str(value: unknown): string {
 }
 
 /**
- * Mapea la respuesta de un Live Poll a filas de `states`. Descarta vectores
- * sin posición; la telemetría ausente se preserva como null (ausencia != 0,
- * ver migración 0005). `time` es el epoch en segundos que devuelve OpenSky
- * junto a los vectores.
+ * Maps a Live Poll response to `states` rows. Vectors without a position are
+ * discarded; missing telemetry is preserved as null (absence != 0, see
+ * migration 0005). `time` is the epoch in seconds that OpenSky returns
+ * alongside the vectors.
  */
 export function mapStateVectors(
   time: number,

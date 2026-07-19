@@ -6,21 +6,21 @@ import {
 } from "../src/opensky/parse";
 
 describe("parseStatesBody", () => {
-  test("acepta un cuerpo válido con states", () => {
+  test("accepts a valid body with states", () => {
     const body = { time: 1753000000, states: [["a835af", "UAL123"]] };
     expect(parseStatesBody(body)).toEqual(body);
   });
 
-  test("acepta states null (respuesta vacía de OpenSky)", () => {
+  test("accepts null states (empty OpenSky response)", () => {
     expect(parseStatesBody({ time: 1753000000, states: null })).toEqual({
       time: 1753000000,
       states: null,
     });
   });
 
-  test("rechaza un 200 malformado como ProtocolError", () => {
+  test("rejects a malformed 200 as ProtocolError", () => {
     expect(() => parseStatesBody({ ok: true })).toThrow(ProtocolError);
-    expect(() => parseStatesBody("html de un proxy")).toThrow(ProtocolError);
+    expect(() => parseStatesBody("proxy html page")).toThrow(ProtocolError);
     expect(() => parseStatesBody({ time: "no", states: null })).toThrow(
       ProtocolError,
     );
@@ -31,14 +31,14 @@ describe("parseStatesBody", () => {
 });
 
 describe("parseTokenBody", () => {
-  test("acepta un token válido", () => {
+  test("accepts a valid token", () => {
     expect(parseTokenBody({ access_token: "tok", expires_in: 1800 })).toEqual({
       accessToken: "tok",
       expiresInS: 1800,
     });
   });
 
-  test("rechaza access_token vacío o expires_in no positivo/no finito", () => {
+  test("rejects empty access_token and non-positive/non-finite expires_in", () => {
     expect(() => parseTokenBody({ access_token: "", expires_in: 1800 })).toThrow(
       ProtocolError,
     );

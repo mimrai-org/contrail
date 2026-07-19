@@ -1,10 +1,10 @@
--- JOBS-05: la telemetría opcional de OpenSky (altitudes, velocity, heading,
--- vertical_rate) puede venir ausente; ausencia != 0 (0 m es una altitud real).
--- Nullable está justificado aquí: ausencia y cero son estados semánticamente
--- distintos para el Livemap. lon/lat/ts/icao24 siguen NOT NULL (sin posición
--- el vector se descarta; las sort keys no pueden ser Nullable).
--- Nota: las filas insertadas antes de esta migración tienen 0 donde pudo
--- haber null — ambigüedad histórica asumida, no se reescriben.
+-- JOBS-05: OpenSky's optional telemetry (altitudes, velocity, heading,
+-- vertical_rate) can be absent; absence != 0 (0 m is a real altitude).
+-- Nullable is justified here: absence and zero are semantically different
+-- states for the Livemap. lon/lat/ts/icao24 stay NOT NULL (a vector without
+-- a position is discarded; sort keys cannot be Nullable).
+-- Note: rows inserted before this migration hold 0 where null may have been
+-- intended — a documented historical ambiguity, not rewritten.
 ALTER TABLE states
     MODIFY COLUMN baro_altitude Nullable(Float32),
     MODIFY COLUMN geo_altitude Nullable(Float32),

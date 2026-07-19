@@ -6,8 +6,8 @@ export interface BoundingBox {
 }
 
 /**
- * EEUU continental (CONUS), ADR-0005. Con >400 sq° el coste de /states/all es
- * plano (4 créditos), igual que una consulta global.
+ * Continental US (CONUS), per ADR-0005. Above 400 sq° the /states/all cost
+ * is flat (4 credits per call), the same as a global query.
  */
 export const CONUS_BBOX: BoundingBox = {
   lamin: 24.4,

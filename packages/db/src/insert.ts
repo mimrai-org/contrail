@@ -1,14 +1,14 @@
 import { clickhouse } from "./client";
 
 export interface StateInsert {
-  /** Epoch en segundos UTC (el `time` del poll de OpenSky). */
+  /** Epoch in UTC seconds (the `time` of the OpenSky poll). */
   ts: number;
   icao24: string;
   callsign: string;
   origin_country: string;
   lon: number;
   lat: number;
-  /** null = telemetría ausente en el State Vector (ausencia != 0). */
+  /** null = telemetry absent from the State Vector (absence != 0). */
   baro_altitude: number | null;
   geo_altitude: number | null;
   velocity: number | null;

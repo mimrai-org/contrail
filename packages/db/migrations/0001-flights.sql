@@ -1,4 +1,5 @@
--- Las columnas deben mantenerse en sincronía con CSV_STRUCTURE en scripts/seed-flights.ts
+-- Columns must stay in sync with FLIGHTLIST_CSV_COLUMNS in src/zenodo.ts
+-- (enforced by tests/flights-contract.test.ts)
 CREATE TABLE IF NOT EXISTS flights (
     callsign String,
     number String,

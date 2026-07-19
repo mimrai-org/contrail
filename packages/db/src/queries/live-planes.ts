@@ -27,7 +27,14 @@ export interface LivePlanesParams {
   sinceSeconds?: number;
 }
 
-/** Last known State Vector of each airborne aircraft within the window. */
+/**
+ * Last known State Vector of each airborne aircraft within the window.
+ *
+ * The latest vector per aircraft is selected FIRST (inner LIMIT 1 BY), and
+ * on_ground/bbox filter that latest vector, not the whole window. Filtering
+ * before picking the latest would resurrect an older airborne position for a
+ * plane that has since landed or left the box (audit DB-04).
+ */
 export async function queryLivePlanes({
   bbox,
   sinceSeconds = 90,
@@ -48,12 +55,26 @@ export async function queryLivePlanes({
           velocity,
           heading,
           toUnixTimestamp(ts) AS ts
-      FROM states
-      WHERE ts > now() - toIntervalSecond({since: UInt32})
-        AND on_ground = 0
+      FROM
+      (
+          SELECT
+              icao24,
+              callsign,
+              origin_country,
+              lon,
+              lat,
+              geo_altitude,
+              velocity,
+              heading,
+              ts,
+              on_ground
+          FROM states
+          WHERE ts > now() - toIntervalSecond({since: UInt32})
+          ORDER BY ts DESC
+          LIMIT 1 BY icao24
+      )
+      WHERE on_ground = 0
         ${bboxFilter}
-      ORDER BY ts DESC
-      LIMIT 1 BY icao24
     `,
     format: "JSONEachRow",
     query_params: { since: sinceSeconds, ...bbox },

@@ -12,15 +12,23 @@ export interface RouteRow {
 
 export interface TopRoutesParams {
   limit?: number;
+  /**
+   * Local flights (origin === destination — e.g. training circuits at KDVT)
+   * would render as zero-length Arcs on the Routemap, so they are excluded
+   * by default (audit DB-07). Opt in explicitly if they carry value.
+   */
+  includeLocalFlights?: boolean;
 }
 
 /**
- * Rutas más voladas de `flights`, con las coordenadas de cada aeropuerto
- * derivadas del propio dataset (promedio de despegues/aterrizajes).
+ * Most flown routes in `flights`, with each airport's coordinates derived
+ * from the dataset itself (average of its departures/arrivals).
  */
-export async function queryTopRoutes({ limit = 300 }: TopRoutesParams = {}): Promise<
-  RouteRow[]
-> {
+export async function queryTopRoutes({
+  limit = 300,
+  includeLocalFlights = false,
+}: TopRoutesParams = {}): Promise<RouteRow[]> {
+  const localFilter = includeLocalFlights ? "" : "AND origin != destination";
   const resultSet = await clickhouse().query({
     query: `
       SELECT
@@ -33,6 +41,7 @@ export async function queryTopRoutes({ limit = 300 }: TopRoutesParams = {}): Pro
           toUInt32(count()) AS flights
       FROM flights
       WHERE origin != '' AND destination != ''
+        ${localFilter}
       GROUP BY origin, destination
       ORDER BY flights DESC
       LIMIT {limit: UInt32}

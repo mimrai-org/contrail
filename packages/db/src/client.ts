@@ -1,7 +1,7 @@
 import { createClient, type ClickHouseClient } from "@clickhouse/client";
 
 export interface DbClientOptions {
-  /** Milisegundos; súbelo para operaciones largas como el seed (INSERT ... FROM url()). */
+  /** Milliseconds; raise it for long operations like the seed (INSERT ... FROM url()). */
   request_timeout?: number;
 }
 
@@ -16,7 +16,7 @@ function requiredEnv(name: string): string {
 export function createDbClient(options: DbClientOptions = {}): ClickHouseClient {
   return createClient({
     url: requiredEnv("CLICKHOUSE_URL"),
-    // Si no se definen, mandan las credenciales embebidas en CLICKHOUSE_URL.
+    // When unset, the credentials embedded in CLICKHOUSE_URL take over.
     ...(process.env.CLICKHOUSE_USER ? { username: process.env.CLICKHOUSE_USER } : {}),
     ...(process.env.CLICKHOUSE_PASSWORD
       ? { password: process.env.CLICKHOUSE_PASSWORD }

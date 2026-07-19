@@ -1,9 +1,11 @@
-import { readdir, readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { readFile } from "node:fs/promises";
 import { createDbClient } from "../src/client";
 import { pendingMigrations } from "../src/migrations";
-
-const MIGRATIONS_DIR = fileURLToPath(new URL("../migrations/", import.meta.url));
+import {
+  MIGRATIONS_DIR,
+  appliedMigrations,
+  listMigrationFiles,
+} from "../src/migrations-io";
 
 const client = createDbClient();
 
@@ -20,16 +22,8 @@ try {
     clickhouse_settings: { wait_end_of_query: 1 },
   });
 
-  const available = (await readdir(MIGRATIONS_DIR)).filter((name) =>
-    name.endsWith(".sql"),
-  );
-  const appliedResult = await client.query({
-    query: "SELECT name FROM _migrations",
-    format: "JSONEachRow",
-  });
-  const applied = (await appliedResult.json<{ name: string }>()).map(
-    (row) => row.name,
-  );
+  const available = await listMigrationFiles();
+  const applied = await appliedMigrations(client);
 
   const pending = pendingMigrations(available, applied);
   if (pending.length === 0) {

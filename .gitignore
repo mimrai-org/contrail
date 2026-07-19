@@ -18,6 +18,9 @@ coverage
 # Turbo
 .turbo
 
+# Trigger.dev (estado local del CLI en dev)
+.trigger
+
 # Vercel
 .vercel
 

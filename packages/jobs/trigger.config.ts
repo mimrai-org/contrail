@@ -1,16 +1,9 @@
 import { defineConfig } from "@trigger.dev/sdk";
 
-// El project ref no es secreto, pero aún no existe en el repo: se lee de
-// packages/jobs/.env(.local), que el CLI carga automáticamente en dev.
-const project = process.env.TRIGGER_PROJECT_REF;
-if (!project) {
-  throw new Error(
-    "Falta TRIGGER_PROJECT_REF (proj_...) — añádelo a packages/jobs/.env.local",
-  );
-}
-
 export default defineConfig({
-  project,
+  // El project ref no es secreto; el CLI evalúa este fichero antes de cargar
+  // los .env, así que va literal como en los docs oficiales.
+  project: "proj_zoaucwteahvcjhxaiyet",
   dirs: ["./src/trigger"],
   maxDuration: 600,
   retries: {

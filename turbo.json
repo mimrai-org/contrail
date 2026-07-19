@@ -8,8 +8,7 @@
     "OPENSKY_CLIENT_ID",
     "OPENSKY_CLIENT_SECRET",
     "OPENSKY_CLIENT_ID_2",
-    "OPENSKY_CLIENT_SECRET_2",
-    "TRIGGER_PROJECT_REF"
+    "OPENSKY_CLIENT_SECRET_2"
   ],
   "tasks": {
     "build": {

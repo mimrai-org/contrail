@@ -40,8 +40,10 @@ bun run scripts/start-ingest.ts   # arranca la cadena de ingesta
 `trigger.dev dev` carga `.env` / `.env.local` de este directorio; para deploy
 van al dashboard de Trigger (Environment Variables).
 
+El project ref no es secreto y va literal en `trigger.config.ts` (el CLI
+evalúa el config antes de cargar los `.env`).
+
 ```
-TRIGGER_PROJECT_REF=proj_...
 TRIGGER_SECRET_KEY=tr_dev_...   # solo para scripts que disparan tasks
 CLICKHOUSE_URL=https://...:8443
 CLICKHOUSE_USER=...

@@ -1,5 +1,7 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { createDbClient } from "../src/client";
+import { rebuildRouteStats } from "../src/route-stats";
+import { publishViaStaging } from "../src/staging";
 import {
   EXPECTED_FLIGHT_ROWS,
   FLIGHTLIST_CSV_COLUMNS,
@@ -15,10 +17,16 @@ import {
  * the url() table function — nothing flows through this machine. 30 files,
  * 66,010,819 rows expected.
  *
+ * The load fills `flights_staging` and only an EXCHANGE TABLES publishes it
+ * (STD-03): `flights` is never truncated and never observable half-loaded.
+ * On any failure the ledger is reported, the exit code is non-zero and the
+ * previous dataset stays live. After a successful swap the previous dataset
+ * remains in `flights_staging` as a rollback copy — drop it manually to
+ * reclaim the space.
+ *
  * Deliberately no per-file retry: an INSERT ... SELECT may have committed
  * blocks before failing, and retrying would duplicate rows in a MergeTree
- * without dedup. On any failure the seed reports the per-file ledger and
- * exits non-zero; reloading = --force (TRUNCATE + full reload).
+ * without dedup. Rerunning the seed restarts from a fresh staging table.
  */
 
 const CONCURRENCY = 3;
@@ -34,15 +42,18 @@ const COLUMN_LIST = FLIGHTLIST_CSV_COLUMNS.map((column) => column.name).join(
 const force = process.argv.includes("--force");
 const client = createDbClient({ request_timeout: 600_000 });
 
-async function countFlights(dbClient: ClickHouseClient): Promise<number> {
+async function countRows(
+  dbClient: ClickHouseClient,
+  table: string,
+): Promise<number> {
   const result = await dbClient.query({
-    query: "SELECT toUInt64(count()) AS n FROM flights",
+    query: `SELECT toUInt64(count()) AS n FROM ${table}`,
     format: "JSONEachRow",
   });
   return Number((await result.json<{ n: string }>())[0]?.n ?? 0);
 }
 
-async function loadFile(name: string): Promise<void> {
+async function loadFile(staging: string, name: string): Promise<void> {
   // The URL is interpolated because table-function arguments don't reliably
   // accept query_params; flightlistUrl whitelist-validates the name first
   // (see src/zenodo.ts and its injection test).
@@ -51,7 +62,7 @@ async function loadFile(name: string): Promise<void> {
   // so ClickHouse cannot infer the compression from the path.
   await client.command({
     query: `
-      INSERT INTO flights (${COLUMN_LIST})
+      INSERT INTO ${staging} (${COLUMN_LIST})
       SELECT * FROM url('${url}', 'CSVWithNames', '${CSV_STRUCTURE}', 'gzip')
     `,
     clickhouse_settings: {
@@ -78,31 +89,14 @@ async function fetchManifest(): Promise<string[]> {
   return names;
 }
 
-async function main(): Promise<number> {
-  const existing = await countFlights(client);
-  if (existing > 0 && !force) {
-    console.error(
-      `flights already holds ${existing} rows — aborting. Use --force to truncate and reload.`,
-    );
-    return 1;
-  }
-
-  // Fetch and validate the manifest BEFORE any destructive step: a Zenodo
-  // outage or a bad manifest must never leave flights truncated and empty.
-  const names = await fetchManifest();
-
-  if (existing > 0 && force) {
-    console.log(`Truncating flights (${existing} rows)…`);
-    await client.command({
-      query: "TRUNCATE TABLE flights",
-      clickhouse_settings: { wait_end_of_query: 1 },
-    });
-  }
+/** Fills the staging table; throws (without exchanging) if any file fails or
+ * the final count is off, reporting the per-file ledger first. */
+async function loadIntoStaging(staging: string, names: string[]): Promise<void> {
   console.log(`${names.length} flightlist files. Loading (x${CONCURRENCY})…`);
 
   // Per-file ledger. Workers never reject: a failure is recorded, stops the
-  // queue, and every in-flight insert is still awaited before the shared
-  // client closes — no indeterminate shutdown while inserts are pending.
+  // queue, and every in-flight insert is still awaited before we bail out —
+  // no indeterminate shutdown while inserts are pending.
   const failures = new Map<string, Error>();
   let loaded = 0;
   const queue = [...names];
@@ -114,7 +108,7 @@ async function main(): Promise<number> {
         name = queue.shift()
       ) {
         try {
-          await loadFile(name);
+          await loadFile(staging, name);
           loaded += 1;
         } catch (error) {
           failures.set(
@@ -127,24 +121,63 @@ async function main(): Promise<number> {
   );
 
   if (failures.size > 0) {
-    console.error(`Seed failed — ${loaded}/${names.length} files loaded:`);
+    console.error(`Load failed — ${loaded}/${names.length} files loaded:`);
     for (const [name, error] of failures) {
       console.error(`  ✖ ${name}: ${error.message}`);
     }
+    throw new Error(
+      `${failures.size} file(s) failed — flights is untouched; rerun the seed to retry from scratch.`,
+    );
+  }
+
+  const stagingCount = await countRows(client, staging);
+  if (stagingCount !== EXPECTED_FLIGHT_ROWS) {
+    throw new Error(
+      `Staging count mismatch: expected ${EXPECTED_FLIGHT_ROWS} rows, found ${stagingCount} — flights is untouched; rerun the seed to retry.`,
+    );
+  }
+}
+
+async function main(): Promise<number> {
+  const existing = await countRows(client, "flights");
+  if (existing > 0 && !force) {
     console.error(
-      "flights may hold a partial load — rerun with --force to truncate and reload.",
+      `flights already holds ${existing} rows — aborting. Use --force to reload ` +
+        "(non-destructive: the new dataset is staged and swapped in atomically).",
     );
     return 1;
   }
 
-  const finalCount = await countFlights(client);
+  // Fetch and validate the manifest BEFORE creating staging: a Zenodo outage
+  // must never leave half-done work behind.
+  const names = await fetchManifest();
+
+  try {
+    await publishViaStaging(client, "flights", (staging) =>
+      loadIntoStaging(staging, names),
+    );
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+
+  const finalCount = await countRows(client, "flights");
   if (finalCount !== EXPECTED_FLIGHT_ROWS) {
     console.error(
-      `Seed count mismatch: expected ${EXPECTED_FLIGHT_ROWS} rows, found ${finalCount} — rerun with --force to truncate and reload.`,
+      `Post-swap count mismatch: expected ${EXPECTED_FLIGHT_ROWS} rows, found ${finalCount}.`,
     );
     return 1;
   }
   console.log(`Seed complete: ${finalCount} rows in flights.`);
+
+  console.log("Rebuilding route_stats from the new dataset…");
+  await rebuildRouteStats(client);
+  console.log("route_stats rebuilt.");
+
+  console.log(
+    "The previous dataset remains in flights_staging as a rollback copy — " +
+      "run `DROP TABLE flights_staging` to reclaim the space.",
+  );
   return 0;
 }
 

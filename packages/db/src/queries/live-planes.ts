@@ -1,4 +1,11 @@
 import { clickhouse } from "../client";
+import {
+  assertBoundingBox,
+  assertIntInRange,
+  type BoundingBoxParams,
+} from "./validate";
+
+export type { BoundingBoxParams };
 
 export interface LivePlaneRow {
   icao24: string;
@@ -14,31 +21,37 @@ export interface LivePlaneRow {
   ts: number;
 }
 
-export interface BoundingBoxParams {
-  latMin: number;
-  latMax: number;
-  lonMin: number;
-  lonMax: number;
-}
-
 export interface LivePlanesParams {
   bbox?: BoundingBoxParams;
-  /** Lookback window; at the 45 s ingestion cadence, 90 s guarantees ≥1 poll. */
+  /** Lookback window, in [1, 3600] seconds. */
   sinceSeconds?: number;
 }
+
+/** Default lookback (STD-06): the degraded single-account cadence is 90 s
+ * (ADR-0005) and a poll adds OAuth + fetch + parse + insert on top, so 90 s
+ * does NOT guarantee a poll landed inside the window. 2× the degraded
+ * cadence absorbs one full degraded interval plus poll latency. */
+const DEFAULT_SINCE_SECONDS = 180;
 
 /**
  * Last known State Vector of each airborne aircraft within the window.
  *
- * The latest vector per aircraft is selected FIRST (inner LIMIT 1 BY), and
- * on_ground/bbox filter that latest vector, not the whole window. Filtering
- * before picking the latest would resurrect an older airborne position for a
- * plane that has since landed or left the box (audit DB-04).
+ * Reads `states_latest` (one row per aircraft kept by MV + ReplacingMergeTree,
+ * STD-02) so the cost is O(#aircraft) no matter how much history `states`
+ * accumulates; `states` keeps serving replay/trajectories. LIMIT 1 BY
+ * deduplicates versions that background merges have not collapsed yet.
+ *
+ * The latest vector per aircraft is selected FIRST, and on_ground/bbox
+ * filter that latest vector, not the whole window. Filtering before picking
+ * the latest would resurrect an older airborne position for a plane that has
+ * since landed or left the box (audit DB-04).
  */
 export async function queryLivePlanes({
   bbox,
-  sinceSeconds = 90,
+  sinceSeconds = DEFAULT_SINCE_SECONDS,
 }: LivePlanesParams = {}): Promise<LivePlaneRow[]> {
+  assertIntInRange("sinceSeconds", sinceSeconds, 1, 3600);
+  if (bbox) assertBoundingBox(bbox);
   const bboxFilter = bbox
     ? `AND lat BETWEEN {latMin: Float64} AND {latMax: Float64}
        AND lon BETWEEN {lonMin: Float64} AND {lonMax: Float64}`
@@ -68,8 +81,8 @@ export async function queryLivePlanes({
               heading,
               ts,
               on_ground
-          FROM states
-          WHERE ts > now() - toIntervalSecond({since: UInt32})
+          FROM states_latest
+          WHERE ts >= now() - toIntervalSecond({since: UInt32})
           ORDER BY ts DESC
           LIMIT 1 BY icao24
       )

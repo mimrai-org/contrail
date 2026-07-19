@@ -1,20 +1,26 @@
 # @repo/db
 
-Capa de datos de Contrail sobre ClickHouse Cloud: schema, migraciones, seed y queries tipadas. Sin ORM, deliberadamente — el SQL vive visible en `migrations/` y las queries usan `@clickhouse/client` con `query_params`.
+Contrail's data layer on ClickHouse Cloud: schema, migrations, seed and typed queries. Deliberately no ORM — the SQL lives visible in `migrations/` and the queries use `@clickhouse/client` with `query_params`.
 
 ## Setup
 
 ```bash
-cp packages/db/.env.example packages/db/.env.local   # y rellena los valores
-bun run --cwd packages/db migrate        # aplica migrations/*.sql pendientes
-bun run --cwd packages/db seed:flights   # carga el dataset COVID server-side (Cloud ← Zenodo, ~66M filas)
+cp packages/db/.env.example packages/db/.env.local   # then fill in the values
+bun run --cwd packages/db migrate        # applies pending migrations/*.sql
+bun run --cwd packages/db seed:flights   # loads the COVID dataset server-side (Cloud ← Zenodo, ~66M rows)
+bun run --cwd packages/db smoke          # asserts seed count, migration history and queries against Cloud
 ```
 
-## Piezas
+## Pieces
 
-- `migrations/` — un statement por fichero, `NNNN-nombre.sql`; el runner registra lo aplicado en `_migrations`.
-- `scripts/seed-flights.ts` — `INSERT INTO flights SELECT * FROM url(...)`: ClickHouse descarga directamente de Zenodo, nada pasa por tu máquina.
-- `src/queries/` — funciones tipadas con `query_params` (nunca interpolación de valores de usuario).
-- `src/insert.ts` — `insertStates()` para el job de ingesta de Trigger.
+- `migrations/` — one statement per file, `NNNN-name.sql`; the runner records what was applied in `_migrations`. History is tracked by file name (contiguous, no duplicates); every migration must be idempotent because applying the DDL and recording it are two non-atomic steps.
+- `scripts/seed-flights.ts` — `INSERT INTO flights (...) SELECT * FROM url(...)`: ClickHouse downloads straight from Zenodo, nothing flows through your machine. The manifest is validated against the 30 expected monthly files and the final count against 66,010,819 rows; any per-file failure is reported and exits non-zero.
+- `src/queries/` — typed functions using `query_params` (never interpolation of user values). `queryTopRoutes` excludes local flights (origin = destination) by default — they would render as zero-length arcs; `queryLivePlanes` picks each aircraft's latest State Vector *before* filtering `on_ground`/bbox, so a plane that just landed is not shown at its older airborne position.
+- `src/insert.ts` — `insertStates()` for the Trigger.dev ingestion job. Optional telemetry is `Nullable` on purpose: absence is not 0.
 
-Datos: [The OpenSky Network](https://opensky-network.org) — dataset [Zenodo 5092942](https://zenodo.org/records/5092942) (uso no comercial, citar la fuente).
+## Design notes
+
+- `states` partitions daily (`toYYYYMMDD(ts)`) so radar-style queries prune to the current day; the partition count stays reasonable for years at MVP scale and is reassessed before deep replay accumulates.
+- `traffic_density` is a `SummingMergeTree` target fed by an incremental materialized view; readers must aggregate with `sum(state_vectors)` because parts may hold partial sums until merges finish.
+
+Data: [The OpenSky Network](https://opensky-network.org) — dataset [Zenodo 5092942](https://zenodo.org/records/5092942) (non-commercial use, credit the source).

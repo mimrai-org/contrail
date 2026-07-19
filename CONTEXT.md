@@ -1,50 +1,50 @@
 # Contrail
 
-Agente de chat geoespacial de tráfico aéreo: el usuario pregunta en lenguaje natural y la respuesta es un visual interactivo, no un muro de texto. La API de OpenSky es una foto sin memoria; Contrail es la memoria consultable. Contexto único compartido por todo el monorepo.
+Geospatial air-traffic chat agent: the user asks in natural language and the answer is an interactive visual, not a wall of text. The OpenSky API is a snapshot with no memory; Contrail is the queryable memory. Single context shared by the whole monorepo.
 
 ## Language
 
-### Datos
+### Data
 
 **Flight**:
-Un vuelo completo observado por la red OpenSky: aeronave, origen, destino y momentos de despegue y aterrizaje. La unidad del histórico profundo (2019-01 a 2021-06).
-_Avoid_: trayecto, viaje, vuelo histórico
+A complete flight observed by the OpenSky network: aircraft, origin, destination, and takeoff/landing times. The unit of the deep historical record (2019-01 through 2021-06).
+_Avoid_: trip, journey, historical flight
 
 **State Vector**:
-La posición y cinemática de una aeronave en un instante: coordenadas, altitud, velocidad, rumbo. La unidad de trayectorias, replays y radar.
-_Avoid_: ping, punto, posición
+The position and kinematics of an aircraft at one instant: coordinates, altitude, velocity, heading. The unit of trajectories, replays and radar.
+_Avoid_: ping, point, position
 
 **Live Poll**:
-La captura periódica de los State Vectors actuales sobre la Bounding Box vía la API de OpenSky.
+The periodic capture of the current State Vectors over the Bounding Box via the OpenSky API.
 _Avoid_: scraping, sync
 
 **Bounding Box**:
-La región geográfica que Contrail captura y recuerda. EEUU continental (CONUS).
-_Avoid_: región, área (cuando se refiere a la de captura)
+The geographic region Contrail captures and remembers. Continental US (CONUS).
+_Avoid_: region, area (when referring to the capture region)
 
-**Ingestión**:
-El proceso continuo que convierte la API amnésica de OpenSky en memoria consultable — la "máquina del tiempo".
+**Ingestion**:
+The continuous process that turns OpenSky's amnesiac API into queryable memory — the "time machine".
 
-### Agente
+### Agent
 
 **Artifact**:
-La respuesta visual tipada que el agente emite en lugar de texto: un valor discriminado por su tipo que el frontend sabe renderizar.
-_Avoid_: componente, widget, chart (genérico)
+The typed visual answer the agent emits instead of text: a value discriminated by its type that the frontend knows how to render.
+_Avoid_: component, widget, chart (generic)
 
 **Routemap**:
-Artifact de arcos origen→destino sobre un mapa; muestra la red de rutas.
+Artifact of origin→destination arcs over a map; shows the route network.
 
 **Arc**:
-Una ruta agregada entre dos aeropuertos con su volumen de vuelos; el constituyente del Routemap.
-_Avoid_: ruta (a secas), línea
+An aggregated route between two airports with its flight volume; the constituent of the Routemap.
+_Avoid_: route (bare), line
 
 **Livemap**:
-Artifact de radar en vivo: State Vectors recientes como aeronaves posicionadas y orientadas por rumbo.
+Live radar Artifact: recent State Vectors as aircraft positioned and oriented by heading.
 
 **Plane**:
-El State Vector más reciente de una aeronave tal como lo presenta el Livemap.
-_Avoid_: avión (en el contrato), aircraft
+The most recent State Vector of an aircraft as presented by the Livemap.
+_Avoid_: airplane (in the contract), aircraft
 
 **Tool**:
-Capacidad del agente que ejecuta consultas y produce un Artifact. El LLM elige el Tool, el Tool aporta los datos, el renderer dibuja.
-_Avoid_: función, comando, action
+An agent capability that runs queries and produces an Artifact. The LLM picks the Tool, the Tool supplies the data, the renderer draws.
+_Avoid_: function, command, action

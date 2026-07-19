@@ -94,4 +94,29 @@ describe("TokenManager", () => {
 
     expect(manager.getToken()).rejects.toThrow(/opensky-1.*400/);
   });
+
+  test("la caché nunca sobrevive a un expires_in corto (JOBS-08)", async () => {
+    let now = 0;
+    const { calls, fetchImpl } = recordingFetch([
+      tokenResponse("tok1", 10),
+      tokenResponse("tok2", 10),
+    ]);
+    const manager = new TokenManager(account, { fetchImpl, now: () => now });
+
+    await manager.getToken();
+    now = 4_000; // margen acotado a ttl/2 = 5 s → sigue cacheado a los 4 s
+    expect(await manager.getToken()).toBe("tok1");
+    now = 6_000; // a los 6 s ya refresca: jamás usa un token de 10 s caducado
+    expect(await manager.getToken()).toBe("tok2");
+    expect(calls).toHaveLength(2);
+  });
+
+  test("un cuerpo de token malformado lanza ProtocolError", async () => {
+    const { fetchImpl } = recordingFetch([
+      new Response(JSON.stringify({ access_token: "tok" }), { status: 200 }),
+    ]);
+    const manager = new TokenManager(account, { fetchImpl, now: () => 0 });
+
+    expect(manager.getToken()).rejects.toThrow(/malformada/);
+  });
 });

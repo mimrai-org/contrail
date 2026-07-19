@@ -22,6 +22,14 @@ interface AccountHealth {
   disabledUntilMs: number;
 }
 
+/** Estado serializable (sin secretos) que viaja en el payload del run
+ * sucesor para que Retry-After, fallos y round-robin sobrevivan al
+ * autoencadenado (JOBS-04). */
+export interface RotationState {
+  roundRobin: number;
+  accounts: AccountHealth[];
+}
+
 /**
  * Política de rotación y degradación de ADR-0005, pura y determinista: el
  * reloj entra siempre por parámetro. Round-robin entre las cuentas sanas;
@@ -39,16 +47,30 @@ export class AccountRotation {
   private readonly health: AccountHealth[];
   private roundRobin = 0;
 
-  constructor(options: RotationOptions) {
+  constructor(options: RotationOptions, state?: RotationState) {
     this.baseCadenceS = options.baseCadenceS ?? 45;
     this.degradedCadenceS = options.degradedCadenceS ?? 90;
     this.failuresToDisable = options.failuresToDisable ?? 3;
     this.disableMs = options.disableMs ?? 15 * 60_000;
     this.rateLimitFallbackS = options.rateLimitFallbackS ?? 30 * 60;
-    this.health = Array.from({ length: options.accountCount }, () => ({
-      consecutiveFailures: 0,
-      disabledUntilMs: 0,
-    }));
+    // Un snapshot de otro número de cuentas viene de una config anterior:
+    // se descarta y se parte de cuentas sanas.
+    const restored =
+      state && state.accounts.length === options.accountCount ? state : null;
+    this.health = restored
+      ? restored.accounts.map((account) => ({ ...account }))
+      : Array.from({ length: options.accountCount }, () => ({
+          consecutiveFailures: 0,
+          disabledUntilMs: 0,
+        }));
+    this.roundRobin = restored?.roundRobin ?? 0;
+  }
+
+  snapshot(): RotationState {
+    return {
+      roundRobin: this.roundRobin,
+      accounts: this.health.map((account) => ({ ...account })),
+    };
   }
 
   /** Índice de la siguiente cuenta a usar, o null si ninguna está disponible. */

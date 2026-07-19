@@ -16,18 +16,31 @@ cuentas en round-robin).
 - OAuth2 client-credentials con caché por cuenta y refresh por `expires_in`
   (`src/opensky/token-manager.ts`); 401 → refresh + un reintento.
 - Mapeo posicional de OpenSky → `StateInsert` de `@repo/db`
-  (`src/opensky/map-states.ts`): descarta vectores sin posición, `ts` = epoch
-  en segundos del poll.
-- Si un run muere (tras los retries), `onFailure` reencadena en 5 min — salvo
-  config rota (`AbortTaskRunError`), que no debe crash-loopear.
+  (`src/opensky/map-states.ts`): descarta vectores sin posición, telemetría
+  ausente se preserva como `null` (nunca se inventan ceros), `ts` = epoch en
+  segundos del poll.
+- HTTP endurecido (`src/opensky/http.ts` + `parse.ts`): timeout por request,
+  señal de cancelación del run, retry con backoff para red y 5xx, y
+  validación runtime de las respuestas (un 200 malformado es `ProtocolError`,
+  no un poll vacío).
+- El estado de rotación (Retry-After, fallos por cuenta, round-robin) viaja
+  en el payload del run sucesor: sobrevive al autoencadenado.
+- Continuidad en capas: si un run muere tras los retries, `onFailure`
+  reencadena en 5 min (idempotente, salvo config rota); y para los estados
+  donde ese hook no corre (crash, system failure, cancel, maxDuration), el
+  **watchdog** `ingest-watchdog` (cron cada 5 min) reconcilia con `runs.list`
+  y rearranca la cadena si no hay ningún run vivo. La queue con
+  `concurrencyLimit: 1` NO es un singleton (libera el slot durante los
+  waits): la unicidad la dan las idempotency keys + el watchdog.
 
 ## Comandos
 
 ```sh
-bun run dev      # trigger dev (CLI local pineado; corre sobre Node por shebang)
-bun run deploy   # trigger deploy
-bun test         # tests de los seams puros (mapeo, tokens, rotación)
-bun run scripts/start-ingest.ts   # arranca la cadena de ingesta
+bun run dev           # trigger dev (CLI local pineado; corre sobre Node por shebang)
+bun run deploy        # trigger deploy
+bun test              # tests de los seams puros (http, parse, mapeo, tokens, rotación, cuentas)
+bun run ingest:start  # arranca la cadena si no hay ya una viva (--force para saltarlo)
+bun run ingest:stop   # cancela los runs vivos (ojo: el watchdog la reanima en ≤5 min)
 ```
 
 > El CLI se invoca por su bin local (no `npx`): el `devEngines` del root exige

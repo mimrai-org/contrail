@@ -1,3 +1,6 @@
+import { fetchWithRetry } from "./http";
+import { parseTokenBody } from "./parse";
+
 export interface OpenSkyAccount {
   /** Nombre corto para logs y métricas; nunca el client_id real. */
   label: string;
@@ -8,8 +11,9 @@ export interface OpenSkyAccount {
 export const TOKEN_URL =
   "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token";
 
-/** Se renueva este margen antes del expires_in real (~30 min) para no pillar
- * un token al borde de caducar a mitad de request. */
+/** Margen de renovación previo al expires_in real (~30 min) para no pillar un
+ * token al borde de caducar a mitad de request. Con TTLs cortos el margen se
+ * acota a la mitad del TTL: la caché nunca sobrevive al token (JOBS-08). */
 const REFRESH_MARGIN_S = 60;
 
 export interface TokenManagerOptions {
@@ -35,36 +39,37 @@ export class TokenManager {
     private readonly options: TokenManagerOptions = {},
   ) {}
 
-  async getToken(): Promise<string> {
+  async getToken(signal?: AbortSignal): Promise<string> {
     const now = (this.options.now ?? Date.now)();
     if (this.cache && now < this.cache.expiresAtMs) {
       return this.cache.accessToken;
     }
 
-    const fetchImpl = this.options.fetchImpl ?? fetch;
-    const response = await fetchImpl(TOKEN_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "client_credentials",
-        client_id: this.account.clientId,
-        client_secret: this.account.clientSecret,
-      }),
-    });
+    const response = await fetchWithRetry(
+      TOKEN_URL,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "client_credentials",
+          client_id: this.account.clientId,
+          client_secret: this.account.clientSecret,
+        }),
+      },
+      { fetchImpl: this.options.fetchImpl, signal },
+    );
     if (!response.ok) {
       throw new Error(
         `Token OAuth2 falló para ${this.account.label}: HTTP ${response.status}`,
       );
     }
-    const body = (await response.json()) as {
-      access_token: string;
-      expires_in: number;
-    };
+    const { accessToken, expiresInS } = parseTokenBody(await response.json());
+    const marginS = Math.min(REFRESH_MARGIN_S, Math.floor(expiresInS / 2));
     this.cache = {
-      accessToken: body.access_token,
-      expiresAtMs: now + Math.max(body.expires_in - REFRESH_MARGIN_S, 30) * 1000,
+      accessToken,
+      expiresAtMs: now + (expiresInS - marginS) * 1000,
     };
-    return body.access_token;
+    return accessToken;
   }
 
   invalidate(): void {

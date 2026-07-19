@@ -85,6 +85,40 @@ describe("AccountRotation", () => {
     expect(rotation.cadenceSeconds(0)).toBe(90);
   });
 
+  test("el estado sobrevive al límite de run: 429 restaurado sigue vigente (JOBS-04)", () => {
+    const rotation = healthyRotation();
+    rotation.next(0); // round-robin en 1
+    rotation.report(1, { kind: "rate_limited", retryAfterS: 600 }, 0);
+
+    const restored = new AccountRotation({ accountCount: 2 }, rotation.snapshot());
+    // la cuenta 1 sigue apartada en el run sucesor
+    expect(restored.next(100_000)).toBe(0);
+    expect(restored.next(100_000)).toBe(0);
+    expect(restored.cadenceSeconds(100_000)).toBe(90);
+    // y vuelve cuando el Retry-After original expira
+    expect(restored.cadenceSeconds(601_000)).toBe(45);
+  });
+
+  test("el round-robin continúa donde quedó tras restaurar", () => {
+    const rotation = healthyRotation();
+    expect(rotation.next(0)).toBe(0);
+
+    const restored = new AccountRotation({ accountCount: 2 }, rotation.snapshot());
+    expect(restored.next(0)).toBe(1);
+    expect(restored.next(0)).toBe(0);
+  });
+
+  test("un snapshot con número distinto de cuentas se ignora", () => {
+    const rotation = healthyRotation();
+    rotation.report(0, { kind: "rate_limited", retryAfterS: 600 }, 0);
+
+    const restored = new AccountRotation(
+      { accountCount: 1 },
+      rotation.snapshot(),
+    );
+    expect(restored.next(0)).toBe(0);
+  });
+
   test("un 429 sin Retry-After usa el fallback conservador", () => {
     const rotation = healthyRotation();
     rotation.report(1, { kind: "rate_limited", retryAfterS: null }, 0);

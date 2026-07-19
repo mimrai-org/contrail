@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "trigger dev",
     "deploy": "trigger deploy",
+    "ingest:start": "bun run scripts/start-ingest.ts",
+    "ingest:stop": "bun run scripts/stop-ingest.ts",
     "test": "bun test",
     "lint": "eslint . --max-warnings 0",
     "check-types": "tsc --noEmit"

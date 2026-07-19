@@ -6,8 +6,8 @@ import type { StateInsert } from "@repo/db";
  */
 export type RawStateVector = readonly unknown[];
 
-function num(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+function numOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function str(value: unknown): string {
@@ -16,8 +16,9 @@ function str(value: unknown): string {
 
 /**
  * Mapea la respuesta de un Live Poll a filas de `states`. Descarta vectores
- * sin posición; el resto de nulls caen a 0/"" (las columnas no son Nullable).
- * `time` es el epoch en segundos que devuelve OpenSky junto a los vectores.
+ * sin posición; la telemetría ausente se preserva como null (ausencia != 0,
+ * ver migración 0005). `time` es el epoch en segundos que devuelve OpenSky
+ * junto a los vectores.
  */
 export function mapStateVectors(
   time: number,
@@ -36,11 +37,11 @@ export function mapStateVectors(
       origin_country: str(s[2]),
       lon,
       lat,
-      baro_altitude: num(s[7]),
-      geo_altitude: num(s[13]),
-      velocity: num(s[9]),
-      heading: num(s[10]),
-      vertical_rate: num(s[11]),
+      baro_altitude: numOrNull(s[7]),
+      geo_altitude: numOrNull(s[13]),
+      velocity: numOrNull(s[9]),
+      heading: numOrNull(s[10]),
+      vertical_rate: numOrNull(s[11]),
       on_ground: s[8] === true ? 1 : 0,
     });
   }

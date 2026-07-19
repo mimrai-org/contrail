@@ -53,7 +53,7 @@ describe("mapStateVectors", () => {
     expect(mapStateVectors(TIME, [noLon, noLat, full])).toHaveLength(1);
   });
 
-  test("campos numéricos null caen a 0 y on_ground true → 1", () => {
+  test("telemetría ausente queda null (no se inventan ceros) y on_ground true → 1", () => {
     const sparse = [...full];
     sparse[7] = null; // baro_altitude
     sparse[8] = true; // on_ground
@@ -63,13 +63,19 @@ describe("mapStateVectors", () => {
     sparse[13] = null; // geo_altitude
     const [row] = mapStateVectors(TIME, [sparse]);
     expect(row).toMatchObject({
-      baro_altitude: 0,
-      velocity: 0,
-      heading: 0,
-      vertical_rate: 0,
-      geo_altitude: 0,
+      baro_altitude: null,
+      velocity: null,
+      heading: null,
+      vertical_rate: null,
+      geo_altitude: null,
       on_ground: 1,
     });
+  });
+
+  test("una altitud 0 real se conserva como 0, no como null", () => {
+    const grounded = [...full];
+    grounded[7] = 0;
+    expect(mapStateVectors(TIME, [grounded])[0]?.baro_altitude).toBe(0);
   });
 
   test("callsign null queda como cadena vacía", () => {

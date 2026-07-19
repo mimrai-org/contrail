@@ -8,11 +8,12 @@ export interface StateInsert {
   origin_country: string;
   lon: number;
   lat: number;
-  baro_altitude: number;
-  geo_altitude: number;
-  velocity: number;
-  heading: number;
-  vertical_rate: number;
+  /** null = telemetría ausente en el State Vector (ausencia != 0). */
+  baro_altitude: number | null;
+  geo_altitude: number | null;
+  velocity: number | null;
+  heading: number | null;
+  vertical_rate: number | null;
   on_ground: 0 | 1;
 }
 

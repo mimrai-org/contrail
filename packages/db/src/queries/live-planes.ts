@@ -6,9 +6,10 @@ export interface LivePlaneRow {
   origin_country: string;
   lon: number;
   lat: number;
-  geo_altitude: number;
-  velocity: number;
-  heading: number;
+  /** null = telemetría ausente en el State Vector (no es 0). */
+  geo_altitude: number | null;
+  velocity: number | null;
+  heading: number | null;
   /** Epoch en segundos UTC del State Vector. */
   ts: number;
 }

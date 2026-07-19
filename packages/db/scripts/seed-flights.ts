@@ -56,15 +56,19 @@ async function loadFile(name: string): Promise<void> {
   // query_params de forma fiable; flightlistUrl la whitelist-valida antes
   // (ver src/zenodo.ts y su test de inyección).
   const url = flightlistUrl(name);
+  // 'gzip' explícito: la URL de la API acaba en /content, sin extensión .gz,
+  // así que ClickHouse no puede detectar la compresión por el path.
   await client.command({
     query: `
       INSERT INTO flights
-      SELECT * FROM url('${url}', 'CSVWithNames', '${CSV_STRUCTURE}')
+      SELECT * FROM url('${url}', 'CSVWithNames', '${CSV_STRUCTURE}', 'gzip')
     `,
     clickhouse_settings: {
       wait_end_of_query: 1,
       date_time_input_format: "best_effort",
       input_format_null_as_default: 1,
+      send_progress_in_http_headers: 1,
+      http_headers_progress_interval_ms: "20000",
     },
   });
   console.log(`  ✔ ${name}`);

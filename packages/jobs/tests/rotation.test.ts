@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { AccountRotation } from "../src/opensky/rotation";
+import {
+  AccountRotation,
+  rotationStateSchema,
+} from "../src/opensky/rotation";
 
 const MIN = 60_000;
 
@@ -117,6 +120,28 @@ describe("AccountRotation", () => {
       rotation.snapshot(),
     );
     expect(restored.next(0)).toBe(0);
+  });
+
+  test("STD-07: 429 → hard failure → recovery through the SERIALIZED checkpoint", () => {
+    // The run polls, gets a 429 with Retry-After, then dies on a hard error
+    // (e.g. ClickHouse down). Recovery restores from the metadata checkpoint,
+    // which crosses a JSON boundary and the zod schema — exactly the path
+    // restoredRotation() takes in ingest-live.
+    const rotation = healthyRotation();
+    rotation.next(0); // account 0 polls
+    rotation.report(0, { kind: "rate_limited", retryAfterS: 1800 }, 0);
+
+    const wire = JSON.parse(JSON.stringify(rotation.snapshot())) as unknown;
+    const checkpoint = rotationStateSchema.safeParse(wire);
+    expect(checkpoint.success).toBe(true);
+
+    const restored = new AccountRotation({ accountCount: 2 }, checkpoint.data);
+    // Retry-After survives: account 0 stays aside, cadence degraded...
+    expect(restored.next(MIN)).toBe(1);
+    expect(restored.next(MIN)).toBe(1);
+    expect(restored.cadenceSeconds(MIN)).toBe(90);
+    // ...and the account returns once the original Retry-After expires.
+    expect(restored.cadenceSeconds(1_801_000)).toBe(45);
   });
 
   test("a 429 without Retry-After uses the conservative fallback", () => {

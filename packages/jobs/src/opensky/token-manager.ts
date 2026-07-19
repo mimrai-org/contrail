@@ -11,6 +11,20 @@ export interface OpenSkyAccount {
 export const TOKEN_URL =
   "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token";
 
+/** OAuth rejection that points at the credential itself (400/401/403): the
+ * caller must report it to the account-health policy instead of counting it
+ * against the global circuit — a broken credential would otherwise keep
+ * being selected forever (STD-07). 5xx/network stay generic hard errors. */
+export class OAuthCredentialError extends Error {
+  constructor(
+    label: string,
+    readonly status: number,
+  ) {
+    super(`OAuth2 token request rejected for ${label}: HTTP ${status}`);
+    this.name = "OAuthCredentialError";
+  }
+}
+
 /** Refresh margin ahead of the real expires_in (~30 min) so we never grab a
  * token about to expire mid-request. For short TTLs the margin is capped at
  * half the TTL: the cache can never outlive the token (JOBS-08). */
@@ -60,6 +74,9 @@ export class TokenManager {
       { fetchImpl: this.options.fetchImpl, signal },
     );
     if (!response.ok) {
+      if ([400, 401, 403].includes(response.status)) {
+        throw new OAuthCredentialError(this.account.label, response.status);
+      }
       throw new Error(
         `OAuth2 token request failed for ${this.account.label}: HTTP ${response.status}`,
       );

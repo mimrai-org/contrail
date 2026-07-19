@@ -24,14 +24,22 @@ accounts in round-robin).
   runtime validation of responses (a malformed 200 is a `ProtocolError`,
   not an empty poll).
 - The rotation state (Retry-After, per-account failures, round-robin) rides
-  the successor run's payload: it survives self-chaining.
+  the successor run's payload AND is checkpointed to run metadata before
+  every wait: attempt retries and `onFailure` recovery resume from the
+  latest snapshot, not the payload the run started with. A rejected OAuth
+  credential (400/401/403 on the token endpoint) is a typed error that
+  penalizes the account instead of tripping the global circuit — and only a
+  poll that actually inserted rows resets that circuit.
 - Layered continuity: if a run dies after its retries, `onFailure` re-chains
   in 5 min (idempotent, except on broken config); and for the states that
   hook never sees (crash, system failure, cancel, maxDuration), the
-  **watchdog** `ingest-watchdog` (cron every 5 min) reconciles via
-  `runs.list` and restarts the chain when no run is alive. The queue with
-  `concurrencyLimit: 1` is NOT a singleton (it releases its slot during
-  waits): uniqueness comes from idempotency keys + the watchdog.
+  **watchdog** `ingest-watchdog` (cron every 5 min) reconciles and restarts
+  the chain when no run is alive. The queue with `concurrencyLimit: 1` is
+  NOT a singleton (it releases its slot during waits): chain uniqueness
+  comes from (1) every root-creating entrypoint deduping server-side on a
+  global idempotency key bucketed per 10 min, (2) a `chain:<id>` tag that
+  successors/recoveries propagate, and (3) the watchdog cancelling every
+  run that does not belong to the oldest live chain (`src/chain.ts`).
 
 ## Commands
 
@@ -39,7 +47,7 @@ accounts in round-robin).
 bun run dev           # trigger dev (pinned local CLI; runs on Node via shebang)
 bun run deploy        # trigger deploy
 bun test              # tests for the pure seams (http, parse, mapping, tokens, rotation, accounts)
-bun run ingest:start  # starts the chain unless one is alive (--force to skip the check)
+bun run ingest:start  # starts the chain unless one is alive (idempotent per 10-min bucket)
 bun run ingest:stop   # cancels live runs (note: the watchdog revives the chain in ≤5 min)
 ```
 

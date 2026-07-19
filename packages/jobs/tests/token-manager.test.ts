@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { TokenManager } from "../src/opensky/token-manager";
+import {
+  OAuthCredentialError,
+  TokenManager,
+} from "../src/opensky/token-manager";
 
 const account = {
   label: "opensky-1",
@@ -88,11 +91,36 @@ describe("TokenManager", () => {
     expect(calls).toHaveLength(2);
   });
 
-  test("a non-2xx response throws naming the account label", async () => {
-    const { fetchImpl } = recordingFetch([new Response("nope", { status: 400 })]);
-    const manager = new TokenManager(account, { fetchImpl, now: () => 0 });
+  test("a 400/401/403 throws a typed OAuthCredentialError (STD-07)", async () => {
+    for (const status of [400, 401, 403]) {
+      const { fetchImpl } = recordingFetch([new Response("nope", { status })]);
+      const manager = new TokenManager(account, { fetchImpl, now: () => 0 });
+      try {
+        await manager.getToken();
+        throw new Error("expected getToken to reject");
+      } catch (error) {
+        expect(error).toBeInstanceOf(OAuthCredentialError);
+        expect((error as OAuthCredentialError).status).toBe(status);
+        expect((error as Error).message).toMatch(/opensky-1/);
+      }
+    }
+  });
 
-    expect(manager.getToken()).rejects.toThrow(/opensky-1.*400/);
+  test("a 5xx after retries throws a generic (hard) error, not a credential one", async () => {
+    // fetchWithRetry retries 5xx: give it three 500s (attempts default = 3).
+    const { fetchImpl } = recordingFetch([
+      new Response("boom", { status: 500 }),
+      new Response("boom", { status: 500 }),
+      new Response("boom", { status: 500 }),
+    ]);
+    const manager = new TokenManager(account, { fetchImpl, now: () => 0 });
+    try {
+      await manager.getToken();
+      throw new Error("expected getToken to reject");
+    } catch (error) {
+      expect(error).not.toBeInstanceOf(OAuthCredentialError);
+      expect((error as Error).message).toMatch(/500/);
+    }
   });
 
   test("the cache never outlives a short expires_in (JOBS-08)", async () => {

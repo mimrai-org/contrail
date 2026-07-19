@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 export type PollOutcome =
   | { kind: "ok" }
   | { kind: "rate_limited"; retryAfterS: number | null }
@@ -17,18 +19,24 @@ export interface RotationOptions {
   rateLimitFallbackS?: number;
 }
 
-interface AccountHealth {
-  consecutiveFailures: number;
-  disabledUntilMs: number;
-}
+/** Wire contract of the serializable rotation state (no secrets): it rides
+ * the successor run's payload and the run-metadata checkpoint so Retry-After,
+ * failure counters and the round-robin position survive self-chaining,
+ * retries and recovery (JOBS-04/STD-07). The schema lives beside the class
+ * and the type derives from it, so checkpoint writer and reader can never
+ * drift apart silently. */
+export const rotationStateSchema = z.object({
+  roundRobin: z.number().int().min(0),
+  accounts: z.array(
+    z.object({
+      consecutiveFailures: z.number().int().min(0),
+      disabledUntilMs: z.number().min(0),
+    }),
+  ),
+});
 
-/** Serializable state (no secrets) that rides the successor run's payload so
- * Retry-After, failure counters and the round-robin position survive
- * self-chaining (JOBS-04). */
-export interface RotationState {
-  roundRobin: number;
-  accounts: AccountHealth[];
-}
+export type RotationState = z.infer<typeof rotationStateSchema>;
+type AccountHealth = RotationState["accounts"][number];
 
 /**
  * ADR-0005's rotation and degradation policy, pure and deterministic: the

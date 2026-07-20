@@ -1,0 +1,275 @@
+{
+  "components": {
+    "Stack": {
+      "signature": "Stack(children: any[], gap?: \"sm\" | \"md\" | \"lg\")",
+      "description": "Vertical layout that stacks its children. Use as the root when an answer needs more than one component."
+    },
+    "TextContent": {
+      "signature": "TextContent(text: string, variant?: \"body\" | \"heading\" | \"caption\")",
+      "description": "A paragraph of prose inside a composed layout. Prefer plain prose outside the code block for standalone answers; use this only when text belongs inside a Stack alongside other components."
+    },
+    "StatStrip": {
+      "signature": "StatStrip(stats: {label: string, value: string, hint?: string}[])",
+      "description": "A row of headline numbers (KPIs). Values must be pre-formatted strings — round numbers and add units or thousands separators yourself. Use for scale and severity summaries, two to four stats at a time."
+    },
+    "Table": {
+      "signature": "Table(title: string, source: \"live-planes\" | \"top-routes\", limit: number, columns?: string[])",
+      "description": "Detail rows backing an answer. You name a source and a row limit; the rows are fetched for you — never type row data yourself. Use when the user wants to see the underlying records."
+    },
+    "Livemap": {
+      "signature": "Livemap(title: string, bbox?: number[], sinceSeconds?: number, highlight?: string)",
+      "description": "Live radar. Shows every aircraft currently aloft as a heading-oriented symbol, and lets the user click one to ask about it. Use for any question about what is flying right now, or about traffic over a place."
+    },
+    "Routemap": {
+      "signature": "Routemap(title: string, limit?: number)",
+      "description": "The historical route network (2019-01 to 2021-06) drawn as origin-to-destination arcs, weighted by how many flights each carries. Use for questions about which routes exist or which are busiest — not for live traffic."
+    }
+  },
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "Stack": {
+        "$ref": "#/$defs/Stack"
+      },
+      "TextContent": {
+        "$ref": "#/$defs/TextContent"
+      },
+      "StatStrip": {
+        "$ref": "#/$defs/StatStrip"
+      },
+      "Table": {
+        "$ref": "#/$defs/Table"
+      },
+      "Livemap": {
+        "$ref": "#/$defs/Livemap"
+      },
+      "Routemap": {
+        "$ref": "#/$defs/Routemap"
+      }
+    },
+    "required": [
+      "Stack",
+      "TextContent",
+      "StatStrip",
+      "Table",
+      "Livemap",
+      "Routemap"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Stack": {
+        "type": "object",
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {}
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "sm",
+                  "md",
+                  "lg"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "children"
+        ],
+        "additionalProperties": false,
+        "description": "Vertical layout that stacks its children. Use as the root when an answer needs more than one component."
+      },
+      "TextContent": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "body",
+                  "heading",
+                  "caption"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false,
+        "description": "A paragraph of prose inside a composed layout. Prefer plain prose outside the code block for standalone answers; use this only when text belongs inside a Stack alongside other components."
+      },
+      "StatStrip": {
+        "type": "object",
+        "properties": {
+          "stats": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                },
+                "hint": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "label",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "stats"
+        ],
+        "additionalProperties": false,
+        "description": "A row of headline numbers (KPIs). Values must be pre-formatted strings — round numbers and add units or thousands separators yourself. Use for scale and severity summaries, two to four stats at a time."
+      },
+      "Table": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "live-planes",
+              "top-routes"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "columns": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "source",
+          "limit"
+        ],
+        "additionalProperties": false,
+        "description": "Detail rows backing an answer. You name a source and a row limit; the rows are fetched for you — never type row data yourself. Use when the user wants to see the underlying records."
+      },
+      "Livemap": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "bbox": {
+            "anyOf": [
+              {
+                "minItems": 4,
+                "maxItems": 4,
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sinceSeconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 45,
+                "maximum": 3600
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "highlight": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false,
+        "description": "Live radar. Shows every aircraft currently aloft as a heading-oriented symbol, and lets the user click one to ask about it. Use for any question about what is flying right now, or about traffic over a place."
+      },
+      "Routemap": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false,
+        "description": "The historical route network (2019-01 to 2021-06) drawn as origin-to-destination arcs, weighted by how many flights each carries. Use for questions about which routes exist or which are busiest — not for live traffic."
+      }
+    }
+  },
+  "id": "contrail"
+}

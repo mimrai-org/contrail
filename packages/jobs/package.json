@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "type": "module",
   "private": true,
+  "exports": {
+    "./agent": "./src/trigger/contrail-agent.ts"
+  },
   "scripts": {
     "dev": "trigger dev",
     "deploy": "trigger deploy",
@@ -13,8 +16,10 @@
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
+    "@repo/agent": "workspace:*",
     "@repo/db": "workspace:*",
     "@trigger.dev/sdk": "4.5.4",
+    "ai": "6.0.230",
     "zod": "^4.4.3"
   },
   "devDependencies": {

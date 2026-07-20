@@ -1,0 +1,146 @@
+import { createLibrary, defineComponent } from "@openuidev/react-lang";
+import { z } from "zod";
+
+import { DataTable } from "@repo/ui/openui/components/data-table";
+import { Livemap } from "@repo/ui/openui/components/livemap";
+import { Routemap } from "@repo/ui/openui/components/routemap";
+import { Stack } from "@repo/ui/openui/components/stack";
+import { StatStrip } from "@repo/ui/openui/components/stat-strip";
+import { TextContent } from "@repo/ui/openui/components/text-content";
+import { QUERY_SOURCE_NAMES } from "@repo/ui/openui/sources";
+
+/**
+ * Contrail's visual vocabulary — the complete set of things the agent is able
+ * to draw.
+ *
+ * The one rule that governs every schema here: **props carry parameters, never
+ * datasets**. Every prop value is a token the model literally types, so a
+ * component that needs rows takes the *parameters of a query* (bbox, window,
+ * limit) and resolves them client-side. A 5,000-plane Livemap costs the model
+ * about fifteen tokens.
+ *
+ * The only exception is StatStrip, whose values genuinely are a handful of
+ * numbers the agent has already reasoned about.
+ */
+
+const sourceEnum = z
+  .enum(QUERY_SOURCE_NAMES)
+  .describe("Which read endpoint supplies the rows");
+
+export const textContent = defineComponent({
+  name: "TextContent",
+  description:
+    "A paragraph of prose inside a composed layout. Prefer plain prose outside the code block for standalone answers; use this only when text belongs inside a Stack alongside other components.",
+  props: z.object({
+    text: z.string().describe("The text to display"),
+    variant: z
+      .enum(["body", "heading", "caption"])
+      .nullish()
+      .describe("Visual weight. Defaults to body."),
+  }),
+  component: TextContent,
+});
+
+export const stack = defineComponent({
+  name: "Stack",
+  description:
+    "Vertical layout that stacks its children. Use as the root when an answer needs more than one component.",
+  props: z.object({
+    children: z
+      .array(z.unknown())
+      .describe("References to the child statements, in display order"),
+    gap: z.enum(["sm", "md", "lg"]).nullish().describe("Spacing between children"),
+  }),
+  component: Stack,
+});
+
+export const statStrip = defineComponent({
+  name: "StatStrip",
+  description:
+    "A row of headline numbers (KPIs). Values must be pre-formatted strings — round numbers and add units or thousands separators yourself. Use for scale and severity summaries, two to four stats at a time.",
+  props: z.object({
+    stats: z
+      .array(
+        z.object({
+          label: z.string().describe("Short uppercase label, e.g. 'Aircraft aloft'"),
+          value: z.string().describe("Pre-formatted value, e.g. '4,812' or '31,000 ft'"),
+          hint: z.string().nullish().describe("Optional sub-label for context"),
+        }),
+      )
+      .describe("The stats to display, in order"),
+  }),
+  component: StatStrip,
+});
+
+export const table = defineComponent({
+  name: "Table",
+  description:
+    "Detail rows backing an answer. You name a source and a row limit; the rows are fetched for you — never type row data yourself. Use when the user wants to see the underlying records.",
+  props: z.object({
+    title: z.string().describe("Caption describing what the rows show"),
+    source: sourceEnum,
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .describe("How many rows to show. Keep at or below 25 unless asked."),
+    columns: z
+      .array(z.string())
+      .nullish()
+      .describe("Column names to show, in order. Omit to show all columns."),
+  }),
+  component: DataTable,
+});
+
+export const livemap = defineComponent({
+  name: "Livemap",
+  description:
+    "Live radar. Shows every aircraft currently aloft as a heading-oriented symbol, and lets the user click one to ask about it. Use for any question about what is flying right now, or about traffic over a place.",
+  props: z.object({
+    title: z.string().describe("Short caption, e.g. 'Traffic over Florida'"),
+    bbox: z
+      .array(z.number())
+      .length(4)
+      .nullish()
+      .describe(
+        "Region as [latMin, latMax, lonMin, lonMax] in degrees. Omit for all of the continental US.",
+      ),
+    sinceSeconds: z
+      .number()
+      .int()
+      .min(45)
+      .max(3600)
+      .nullish()
+      .describe("Lookback window. Defaults to 90 s, one ingestion poll."),
+    highlight: z
+      .string()
+      .nullish()
+      .describe("Callsign or icao24 to pick out from the rest of the traffic."),
+  }),
+  component: Livemap,
+});
+
+export const routemap = defineComponent({
+  name: "Routemap",
+  description:
+    "The historical route network (2019-01 to 2021-06) drawn as origin-to-destination arcs, weighted by how many flights each carries. Use for questions about which routes exist or which are busiest — not for live traffic.",
+  props: z.object({
+    title: z.string().describe("Short caption, e.g. 'Busiest US corridors'"),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(1000)
+      .nullish()
+      .describe("How many of the busiest routes to draw. Defaults to 300."),
+  }),
+  component: Routemap,
+});
+
+// No `root` is declared: the top-level statement may be any component, so a
+// single-component answer is just `root = Livemap(...)` with no wrapper.
+export const contrailLibrary = createLibrary({
+  id: "contrail",
+  components: [stack, textContent, statStrip, table, livemap, routemap],
+});

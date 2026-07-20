@@ -8,11 +8,18 @@
     "OPENSKY_CLIENT_ID",
     "OPENSKY_CLIENT_SECRET",
     "OPENSKY_CLIENT_ID_2",
-    "OPENSKY_CLIENT_SECRET_2"
+    "OPENSKY_CLIENT_SECRET_2",
+    "ANTHROPIC_API_KEY",
+    "TRIGGER_SECRET_KEY",
+    "TRIGGER_PROJECT_REF",
+    "NEXT_PUBLIC_MAPBOX_TOKEN"
   ],
   "tasks": {
+    "generate:spec": {
+      "outputs": ["generated/**"]
+    },
     "build": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^build", "^generate:spec"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
     },
@@ -20,9 +27,11 @@
       "dependsOn": ["^lint"]
     },
     "check-types": {
-      "dependsOn": ["^check-types"]
+      "dependsOn": ["^check-types", "^generate:spec"]
     },
-    "test": {},
+    "test": {
+      "dependsOn": ["^generate:spec"]
+    },
     "dev": {
       "cache": false,
       "persistent": true

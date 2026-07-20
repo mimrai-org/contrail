@@ -1,0 +1,18 @@
+/** Registry of visual concepts being auditioned before they become Artifacts. */
+export interface PlaygroundConcept {
+  slug: string;
+  title: string;
+  description: string;
+  /** The Artifact (or Artifact fragment) this concept is auditioning for. */
+  artifact: string;
+}
+
+export const CONCEPTS: PlaygroundConcept[] = [
+  {
+    slug: "flight-card",
+    title: "Flight card",
+    description:
+      "Stacked-panel flight detail: route, schedule, progress arc and aircraft data.",
+    artifact: "Plane detail / Livemap selection",
+  },
+];

@@ -20,13 +20,7 @@ import { useMemo, useState } from "react";
 
 import { Bubble, BubbleContent } from "@repo/ui/components/bubble";
 import { Button } from "@repo/ui/components/button";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@repo/ui/components/empty";
+import { Markdown } from "@repo/ui/components/markdown";
 import {
   InputGroup,
   InputGroupAddon,
@@ -109,7 +103,11 @@ export function Chat() {
       </header>
 
       {empty ? (
-        <Hero />
+        // Top counterweight. Paired with the flex-1 spacer below the composer,
+        // it is what holds the composer at screen-centre while the chat is
+        // empty — the composer is the whole empty state, so nothing renders
+        // here beyond the space itself.
+        <div aria-hidden className="min-h-0 flex-1" />
       ) : (
         <MessageScrollerProvider>
           <MessageScroller className="min-h-0 flex-1">
@@ -260,23 +258,6 @@ function Composer({
   );
 }
 
-/** Greeting shown above the centered composer before the first message. */
-function Hero() {
-  return (
-    <Empty className="min-h-0 flex-1 justify-end p-6 pb-8">
-      <EmptyHeader>
-        <EmptyMedia variant="icon" className="bg-secondary/60">
-          <Plane className="rotate-45" />
-        </EmptyMedia>
-        <EmptyTitle>Flight agent</EmptyTitle>
-        <EmptyDescription>
-          Ask about live aircraft, routes, and airports. Answers stream in as
-          interactive flight cards.
-        </EmptyDescription>
-      </EmptyHeader>
-    </Empty>
-  );
-}
 
 /** Copy-to-clipboard with a brief check-mark confirmation. */
 function CopyButton({ text }: { text: string }) {
@@ -341,7 +322,9 @@ function ChatMessage({
       <MessageContent>
         {text ? (
           <Bubble variant="ghost">
-            <BubbleContent className="leading-relaxed">{text}</BubbleContent>
+            <BubbleContent className="leading-relaxed">
+              <Markdown>{text}</Markdown>
+            </BubbleContent>
           </Bubble>
         ) : null}
         {lang ? (

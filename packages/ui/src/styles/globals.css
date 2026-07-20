@@ -4,6 +4,10 @@
 
 @source "../**/*.{ts,tsx}";
 @source "../../../../apps/**/*.{ts,tsx}";
+/* Streamdown ships prestyled markdown as Tailwind classes in its dist bundle,
+   so Tailwind has to scan it. Bun keeps workspace deps unhoisted, which is why
+   this resolves inside packages/ui rather than at the repo root. */
+@source "../../node_modules/streamdown/dist/*.js";
 
 @custom-variant dark (&:is(.dark *));
 

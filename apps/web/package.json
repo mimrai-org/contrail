@@ -19,6 +19,7 @@
     "@trigger.dev/sdk": "4.5.4",
     "ai": "6.0.230",
     "lucide-react": "^1.25.0",
+    "motion": "^12.42.2",
     "next": "16.2.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

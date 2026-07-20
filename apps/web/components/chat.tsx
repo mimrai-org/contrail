@@ -7,10 +7,47 @@ import {
   useTriggerChatTransport,
   type InferChatUIMessage,
 } from "@trigger.dev/sdk/chat/react";
+import {
+  ArrowUpIcon,
+  CheckIcon,
+  CopyIcon,
+  Plane,
+  PlusIcon,
+  SquareIcon,
+} from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 
+import { Bubble, BubbleContent } from "@repo/ui/components/bubble";
 import { Button } from "@repo/ui/components/button";
-import { Input } from "@repo/ui/components/input";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@repo/ui/components/empty";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupTextarea,
+} from "@repo/ui/components/input-group";
+import {
+  Message,
+  MessageContent,
+  MessageFooter,
+} from "@repo/ui/components/message";
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "@repo/ui/components/message-scroller";
+import { Spinner } from "@repo/ui/components/spinner";
+import { cn } from "@repo/ui/lib/utils";
 
 // Type-only: erased at compile time, so the Trigger task never enters the
 // client bundle. It is what makes tool parts and data parts typed end to end.
@@ -19,6 +56,12 @@ import { mintChatAccessToken, startChatSession } from "../app/actions";
 import { splitResponse } from "../lib/split-response";
 
 type ContrailMessage = InferChatUIMessage<typeof contrailAgent>;
+
+const SUGGESTIONS = [
+  "What's flying over Florida right now?",
+  "Show me the busiest routes today",
+  "Track the highest aircraft in the sky",
+];
 
 /** Stable per browser session so a reload rejoins the same chat. */
 function useChatId() {
@@ -43,49 +86,219 @@ export function Chat() {
     transport,
   });
 
-  const [draft, setDraft] = useState("");
   const busy = status === "streaming" || status === "submitted";
+  // The turn is pending until the assistant's first token lands.
+  const waiting =
+    status === "submitted" ||
+    (status === "streaming" && messages.at(-1)?.role === "user");
+  const empty = messages.length === 0;
 
   return (
-    <div className="mx-auto flex h-dvh w-full max-w-3xl flex-col gap-4 p-4">
-      <div className="flex-1 space-y-6 overflow-y-auto">
-        {messages.map((message) => (
-          <Message
-            key={message.id}
-            message={message}
-            streaming={busy}
-            onAsk={sendMessage}
-          />
-        ))}
-      </div>
-
-      <form
-        className="flex gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!draft.trim()) return;
-          sendMessage({ text: draft });
-          setDraft("");
-        }}
-      >
-        <Input
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          placeholder="What's flying over Florida right now?"
+    <div className="flex h-dvh w-full flex-col">
+      <header className="flex h-12 shrink-0 items-center gap-2 px-4">
+        <Plane aria-hidden className="size-4 rotate-45" />
+        <span className="text-sm font-medium">Contrail</span>
+        <span className="flex-1" />
+        <span
+          aria-label={busy ? "Responding" : "Idle"}
+          className={cn(
+            "size-1.5 rounded-full",
+            busy ? "animate-pulse bg-amber-400" : "bg-muted-foreground/30",
+          )}
         />
-        {busy ? (
-          <Button type="button" variant="secondary" onClick={() => stop()}>
-            Stop
-          </Button>
-        ) : (
-          <Button type="submit">Ask</Button>
-        )}
-      </form>
+      </header>
+
+      {empty ? (
+        <Hero />
+      ) : (
+        <MessageScrollerProvider>
+          <MessageScroller className="min-h-0 flex-1">
+            <MessageScrollerViewport>
+              <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-10 px-4 py-8">
+                {messages.map((message) => (
+                  <MessageScrollerItem key={message.id}>
+                    <ChatMessage
+                      message={message}
+                      streaming={busy}
+                      onAsk={sendMessage}
+                    />
+                  </MessageScrollerItem>
+                ))}
+                {waiting ? (
+                  <MessageScrollerItem>
+                    <span className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <Spinner className="size-3.5" />
+                      Checking the sky…
+                    </span>
+                  </MessageScrollerItem>
+                ) : null}
+              </MessageScrollerContent>
+            </MessageScrollerViewport>
+            <MessageScrollerButton />
+          </MessageScroller>
+        </MessageScrollerProvider>
+      )}
+
+      {/* `layout` animates the composer's slide from screen-center to the
+          bottom when the flex-1 spacer below it unmounts on first submit. */}
+      <motion.div
+        layout="position"
+        transition={{ type: "spring", stiffness: 300, damping: 34 }}
+        className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-4"
+      >
+        <Composer
+          busy={busy}
+          onStop={stop}
+          onSend={(text) => sendMessage({ text })}
+        />
+        <AnimatePresence>
+          {empty ? (
+            <motion.div
+              exit={{ opacity: 0, y: 8 }}
+              transition={{ duration: 0.2 }}
+              className="flex flex-wrap justify-center gap-1.5 pt-4"
+            >
+              {SUGGESTIONS.map((suggestion) => (
+                <Button
+                  key={suggestion}
+                  variant="outline"
+                  size="sm"
+                  className="rounded-full font-normal text-muted-foreground"
+                  onClick={() => sendMessage({ text: suggestion })}
+                >
+                  {suggestion}
+                </Button>
+              ))}
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+      </motion.div>
+
+      {/* Bottom counterweight: while empty it balances the hero above, holding
+          the composer at screen-center. */}
+      {empty ? <div aria-hidden className="flex-1" /> : null}
     </div>
   );
 }
 
-function Message({
+function Composer({
+  busy,
+  onSend,
+  onStop,
+}: {
+  busy: boolean;
+  onSend: (text: string) => void;
+  onStop: () => void;
+}) {
+  const [draft, setDraft] = useState("");
+
+  const submit = () => {
+    const text = draft.trim();
+    if (!text || busy) return;
+    onSend(text);
+    setDraft("");
+  };
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+    >
+      <InputGroup className="rounded-3xl border-transparent bg-card shadow-lg dark:bg-card">
+        <InputGroupTextarea
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              submit();
+            }
+          }}
+          placeholder="Ask anything about the sky"
+          rows={1}
+          className="min-h-11 resize-none px-4 pt-3"
+        />
+        <InputGroupAddon align="block-end" className="px-2.5 pb-2">
+          <InputGroupButton
+            size="icon-sm"
+            variant="ghost"
+            className="rounded-full"
+            aria-label="New chat"
+            // A fresh chat id is minted per page load, so a reload is a new chat.
+            onClick={() => window.location.reload()}
+          >
+            <PlusIcon />
+          </InputGroupButton>
+          <span className="flex-1" />
+          {busy ? (
+            <InputGroupButton
+              size="icon-sm"
+              variant="secondary"
+              className="rounded-full"
+              onClick={onStop}
+              aria-label="Stop response"
+            >
+              <SquareIcon className="size-3 fill-current" />
+            </InputGroupButton>
+          ) : (
+            <InputGroupButton
+              type="submit"
+              size="icon-sm"
+              variant="default"
+              className="rounded-full"
+              disabled={!draft.trim()}
+              aria-label="Send message"
+            >
+              <ArrowUpIcon />
+            </InputGroupButton>
+          )}
+        </InputGroupAddon>
+      </InputGroup>
+    </form>
+  );
+}
+
+/** Greeting shown above the centered composer before the first message. */
+function Hero() {
+  return (
+    <Empty className="min-h-0 flex-1 justify-end p-6 pb-8">
+      <EmptyHeader>
+        <EmptyMedia variant="icon" className="bg-secondary/60">
+          <Plane className="rotate-45" />
+        </EmptyMedia>
+        <EmptyTitle>Flight agent</EmptyTitle>
+        <EmptyDescription>
+          Ask about live aircraft, routes, and airports. Answers stream in as
+          interactive flight cards.
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
+/** Copy-to-clipboard with a brief check-mark confirmation. */
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className="text-muted-foreground"
+      aria-label="Copy message"
+      onClick={() => {
+        void navigator.clipboard.writeText(text);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      }}
+    >
+      {copied ? <CheckIcon /> : <CopyIcon />}
+    </Button>
+  );
+}
+
+function ChatMessage({
   message,
   streaming,
   onAsk,
@@ -109,33 +322,50 @@ function Message({
 
   if (message.role === "user") {
     return (
-      <div className="flex justify-end">
-        <div className="bg-primary text-primary-foreground max-w-[80%] rounded-lg px-3 py-2 text-sm">
-          {raw}
-        </div>
-      </div>
+      <Message align="end">
+        <MessageContent>
+          <Bubble align="end" variant="secondary">
+            <BubbleContent className="rounded-2xl px-4 py-2.5">
+              {raw}
+            </BubbleContent>
+          </Bubble>
+        </MessageContent>
+      </Message>
     );
   }
 
+  const done = !streaming && Boolean(text);
+
   return (
-    <div className="space-y-3">
-      {text ? <p className="text-sm leading-relaxed">{text}</p> : null}
-      {lang ? (
-        <Renderer
-          response={lang}
-          library={contrailLibrary}
-          // Re-parses on every chunk; completed lines render immediately and
-          // unresolved references fill in as their statements arrive.
-          isStreaming={streaming}
-          // Selections inside a component (clicking an aircraft) come back as
-          // an action and become an ordinary chat turn — no typing a callsign.
-          onAction={(event) => {
-            if (event.humanFriendlyMessage) {
-              onAsk({ text: event.humanFriendlyMessage });
-            }
-          }}
-        />
-      ) : null}
-    </div>
+    <Message>
+      <MessageContent>
+        {text ? (
+          <Bubble variant="ghost">
+            <BubbleContent className="leading-relaxed">{text}</BubbleContent>
+          </Bubble>
+        ) : null}
+        {lang ? (
+          <Renderer
+            response={lang}
+            library={contrailLibrary}
+            // Re-parses on every chunk; completed lines render immediately and
+            // unresolved references fill in as their statements arrive.
+            isStreaming={streaming}
+            // Selections inside a component (clicking an aircraft) come back as
+            // an action and become an ordinary chat turn — no typing a callsign.
+            onAction={(event) => {
+              if (event.humanFriendlyMessage) {
+                onAsk({ text: event.humanFriendlyMessage });
+              }
+            }}
+          />
+        ) : null}
+        {done ? (
+          <MessageFooter className="px-0">
+            <CopyButton text={text} />
+          </MessageFooter>
+        ) : null}
+      </MessageContent>
+    </Message>
   );
 }

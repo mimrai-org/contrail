@@ -43,6 +43,7 @@ export {
 } from "./queries/anomaly-ranking";
 export {
   formatScanBadge,
+  mergeScanStats,
   readScanStats,
   type ScanStats,
 } from "./scan-stats";

@@ -1,4 +1,10 @@
 import { clickhouse } from "../client";
+import {
+  formatScanBadge,
+  mergeScanStats,
+  readScanStats,
+  type ScanStats,
+} from "../scan-stats";
 import { DEAD_ROUTE_MIN_FLIGHTS_2019 } from "./dead-routes";
 
 export interface CovidImpactSummary {
@@ -23,6 +29,18 @@ export interface CovidImpactSummary {
     gone: number;
     minFlights2019: number;
   };
+  /** What the five queries above actually touched, summed. */
+  scan: ScanStats;
+  /**
+   * The badge string, ready to copy into `ScanBadge` unaltered.
+   *
+   * Note what this number is *not*: the 66M-row figure ticket 11 measured over
+   * `flights`. That scan is what building route_stats_monthly costs, once —
+   * the rollup exists precisely so the demo does not pay it live. Quoting it
+   * here would describe work this request did not do, which is the one thing
+   * the scan badge exists to make impossible.
+   */
+  scanBadge: string;
 }
 
 function yoyPct(current: number, baseline: number): number {
@@ -49,6 +67,9 @@ export async function queryCovidImpact(): Promise<CovidImpactSummary> {
     `,
     format: "JSONEachRow",
   });
+  // Each stat is read before its json(), for the reason given in readScanStats:
+  // the headers carry the numbers and consuming the stream loses the ResultSet.
+  const scans: ScanStats[] = [readScanStats(monthlySet)];
   const monthly = await monthlySet.json<{ month: string; flights: number }>();
 
   const peakSet = await clickhouse().query({
@@ -60,6 +81,7 @@ export async function queryCovidImpact(): Promise<CovidImpactSummary> {
     `,
     format: "JSONEachRow",
   });
+  scans.push(readScanStats(peakSet));
   const [peakDay] = await peakSet.json<{ date: string; flights: number }>();
 
   const troughSet = await clickhouse().query({
@@ -72,6 +94,7 @@ export async function queryCovidImpact(): Promise<CovidImpactSummary> {
     `,
     format: "JSONEachRow",
   });
+  scans.push(readScanStats(troughSet));
   const [troughDay2020] = await troughSet.json<{
     date: string;
     flights: number;
@@ -87,6 +110,7 @@ export async function queryCovidImpact(): Promise<CovidImpactSummary> {
     `,
     format: "JSONEachRow",
   });
+  scans.push(readScanStats(routesSet));
   const [routeTotals] = await routesSet.json<{
     active2019: number;
     active2021H1: number;
@@ -107,6 +131,7 @@ export async function queryCovidImpact(): Promise<CovidImpactSummary> {
     format: "JSONEachRow",
     query_params: { minFlights: DEAD_ROUTE_MIN_FLIGHTS_2019 },
   });
+  scans.push(readScanStats(goneSet));
   const [{ gone } = { gone: 0 }] = await goneSet.json<{ gone: number }>();
 
   const byMonth = new Map(monthly.map((m) => [m.month, m.flights]));
@@ -118,6 +143,8 @@ export async function queryCovidImpact(): Promise<CovidImpactSummary> {
   const troughBaselineMonth = trough.month.replace("2020-", "2019-");
   const last = monthly[monthly.length - 1] ?? { month: "", flights: 0 };
   const lastBaselineMonth = last.month.replace(/^\d{4}/, "2019");
+
+  const scan = mergeScanStats(scans);
 
   return {
     monthly,
@@ -139,5 +166,9 @@ export async function queryCovidImpact(): Promise<CovidImpactSummary> {
       gone,
       minFlights2019: DEAD_ROUTE_MIN_FLIGHTS_2019,
     },
+    scan,
+    // "flights": every table behind this summary is one row per flight, unlike
+    // the ranking's per-position `states`.
+    scanBadge: formatScanBadge(scan, "flights"),
   };
 }

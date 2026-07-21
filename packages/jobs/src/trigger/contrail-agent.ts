@@ -1,5 +1,5 @@
 import { componentReference, systemPrompt } from "@repo/agent/prompt";
-import { tools } from "@repo/agent/tools";
+import { tools, type ContrailUIMessage } from "@repo/agent/tools";
 import { chat } from "@trigger.dev/sdk/ai";
 import { gateway, stepCountIs, streamText } from "ai";
 
@@ -26,7 +26,12 @@ import { gateway, stepCountIs, streamText } from "ai";
  * its place. That lang rides the ordinary assistant text stream — there is no
  * artifact tool call — and apps/web renders it with @openuidev/react-lang.
  */
-export const contrailAgent = chat.agent({
+/**
+ * withUIMessage pins the message type so the `data-step` progress parts the
+ * tools emit are typed on the client too — apps/web narrows useChat with
+ * InferChatUIMessage<typeof contrailAgent> and gets them for free.
+ */
+export const contrailAgent = chat.withUIMessage<ContrailUIMessage>().agent({
   id: "contrail-agent",
   idleTimeoutInSeconds: 300,
 

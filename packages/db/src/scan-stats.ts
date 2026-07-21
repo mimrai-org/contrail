@@ -77,6 +77,37 @@ function toCount(value: string | undefined): number {
 }
 
 /**
+ * Folds the statistics of several queries into one badge-able total.
+ *
+ * Some answers are assembled from more than one query — the COVID summary runs
+ * five. Badging only the last of them would understate the work by orders of
+ * magnitude, and badging each separately would hand the model five strings to
+ * choose wrongly between, so the fold happens here rather than at the call
+ * site.
+ *
+ * Rows and bytes sum because they are disjoint counters over the same request.
+ * `elapsedMs` sums too: the queries run in sequence, so the wall the user waits
+ * on really is the sum, and summing keeps the badge from claiming the answer
+ * arrived faster than it did. If these ever run concurrently this must become a
+ * max, or the badge starts overstating.
+ *
+ * `queryId` keeps the heaviest query's id — that is the one worth pulling from
+ * `system.query_log` when someone asks the badge to prove itself.
+ */
+export function mergeScanStats(all: ScanStats[]): ScanStats {
+  const empty: ScanStats = { rowsRead: 0, bytesRead: 0, elapsedMs: 0, queryId: "" };
+  return all.reduce(
+    (acc, s) => ({
+      rowsRead: acc.rowsRead + s.rowsRead,
+      bytesRead: acc.bytesRead + s.bytesRead,
+      elapsedMs: acc.elapsedMs + s.elapsedMs,
+      queryId: s.rowsRead > acc.rowsRead ? s.queryId : acc.queryId,
+    }),
+    empty,
+  );
+}
+
+/**
  * The badge string, e.g. `3.1M positions scanned · 184 ms · ClickHouse`.
  *
  * Lives here rather than in the UI so that the number and the sentence

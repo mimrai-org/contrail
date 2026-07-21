@@ -13,7 +13,7 @@ import { z } from "zod";
  */
 export const summarizeCovidImpact = tool({
   description:
-    "Summarise how COVID-19 reshaped air traffic across 2019-01 to 2021-06: total flights per month, the busiest pre-COVID day, the quietest day of 2020, the deepest year-over-year monthly drop, how far the final month recovered, and how many routes vanished (flew in 2019, zero flights in 2021-H1). Call this before stating any number about the pandemic era.",
+    "Summarise how COVID-19 reshaped air traffic across 2019-01 to 2021-06: total flights per month, the busiest pre-COVID day, the quietest day of 2020, the deepest year-over-year monthly drop, how far the final month recovered, and how many routes vanished (flew in 2019, zero flights in 2021-H1). Also returns a `scanBadge` string to copy into a ScanBadge component. Call this before stating any number about the pandemic era.",
   inputSchema: z.object({}),
   execute: async () => queryCovidImpact(),
 });

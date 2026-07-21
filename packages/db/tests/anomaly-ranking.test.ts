@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { clickhouse, closeClickHouse } from "../src/client";
 import { queryAnomalyRanking } from "../src/queries/anomaly-ranking";
-import { formatScanBadge, type ScanStats } from "../src/scan-stats";
+import { formatScanBadge, mergeScanStats, type ScanStats } from "../src/scan-stats";
 import { DEMO_WINDOW } from "../src/window";
 
 /**
@@ -85,6 +85,31 @@ describe("formatScanBadge", () => {
     expect(formatScanBadge(stats({ rowsRead: 842 }), "rows")).toContain("842 rows");
     expect(formatScanBadge(stats({ rowsRead: 12_400 }), "rows")).toContain("12K rows");
     expect(formatScanBadge(stats({ rowsRead: 66_000_000 }), "flights")).toContain("66.0M flights");
+  });
+});
+
+describe("mergeScanStats", () => {
+  const s = (rowsRead: number, elapsedMs: number, queryId: string): ScanStats => ({
+    rowsRead,
+    bytesRead: rowsRead * 4,
+    elapsedMs,
+    queryId,
+  });
+
+  test("sums the counters and the sequential wall time", () => {
+    // The COVID summary's shape: one cheap rollup read, two heavy route scans.
+    const merged = mergeScanStats([s(909, 3, "a"), s(5_536_493, 330, "b"), s(5_539_220, 653, "c")]);
+    expect(merged.rowsRead).toBe(11_076_622);
+    expect(merged.elapsedMs).toBe(986);
+    expect(formatScanBadge(merged, "flights")).toBe("11.1M flights scanned · 986 ms · ClickHouse");
+  });
+
+  test("keeps the heaviest query's id for query_log correlation", () => {
+    expect(mergeScanStats([s(909, 3, "cheap"), s(5_536_493, 330, "heavy")]).queryId).toBe("heavy");
+  });
+
+  test("folds an empty list to absence, not to a scan of nothing", () => {
+    expect(formatScanBadge(mergeScanStats([]))).toBe("ClickHouse");
   });
 });
 

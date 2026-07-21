@@ -14,6 +14,7 @@ import {
   Plane,
   PlusIcon,
   SquareIcon,
+  XIcon,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
@@ -50,6 +51,16 @@ import { mintChatAccessToken, startChatSession } from "../app/actions";
 import { splitResponse } from "../lib/split-response";
 
 type ContrailMessage = InferChatUIMessage<typeof contrailAgent>;
+
+/**
+ * One progress line, narrowed out of the message's part union. Derived from the
+ * agent's own type rather than redeclared, so the label/status shape cannot
+ * drift from what @repo/agent writes.
+ */
+type StepPart = Extract<ContrailMessage["parts"][number], { type: "data-step" }>;
+
+const isStepPart = (part: ContrailMessage["parts"][number]): part is StepPart =>
+  part.type === "data-step";
 
 const SUGGESTIONS = [
   "What's flying over Florida right now?",
@@ -259,6 +270,47 @@ function Composer({
 }
 
 
+/**
+ * The agent's progress lines for one turn (spec §7).
+ *
+ * These arrive as `data-step` parts on the message stream, written by the tool
+ * wrapper in @repo/agent. They are streamed but never persisted, so they exist
+ * only for the turn that produced them — there is nothing to clear when it
+ * ends, and a reloaded conversation shows none of them.
+ *
+ * A step keyed by its tool call id is rewritten in place as it resolves, so
+ * each line changes state rather than stacking a second copy of itself.
+ */
+function ProgressLines({ steps }: { steps: StepPart[] }) {
+  return (
+    <ul className="flex flex-col gap-1.5 py-1">
+      <AnimatePresence initial={false}>
+        {steps.map((step, index) => (
+          <motion.li
+            key={step.id ?? index}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="flex items-center gap-2 text-sm text-muted-foreground"
+          >
+            {step.data.status === "running" ? (
+              <Spinner className="size-3.5 shrink-0" />
+            ) : step.data.status === "failed" ? (
+              <XIcon className="size-3.5 shrink-0 text-destructive" />
+            ) : (
+              <CheckIcon className="size-3.5 shrink-0 opacity-60" />
+            )}
+            <span className={cn(step.data.status === "failed" && "text-destructive")}>
+              {step.data.label}
+            </span>
+          </motion.li>
+        ))}
+      </AnimatePresence>
+    </ul>
+  );
+}
+
 /** Copy-to-clipboard with a brief check-mark confirmation. */
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -301,6 +353,10 @@ function ChatMessage({
 
   const { text, lang } = useMemo(() => splitResponse(raw), [raw]);
 
+  // Typed by InferChatUIMessage: `data-step` and its shape both come from the
+  // agent, so a change to StepData surfaces here as a type error.
+  const steps = useMemo(() => message.parts.filter(isStepPart), [message.parts]);
+
   if (message.role === "user") {
     return (
       <Message align="end">
@@ -317,9 +373,17 @@ function ChatMessage({
 
   const done = !streaming && Boolean(text);
 
+  // The lines are scaffolding for the answer, so they come down once the answer
+  // is standing. A failed step is the exception — it stays, because it explains
+  // a gap in what follows.
+  const showSteps =
+    steps.length > 0 &&
+    (streaming || !text || steps.some((step) => step.data.status === "failed"));
+
   return (
     <Message>
       <MessageContent>
+        {showSteps ? <ProgressLines steps={steps} /> : null}
         {text ? (
           <Bubble variant="ghost">
             <BubbleContent className="leading-relaxed">

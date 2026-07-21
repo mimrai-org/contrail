@@ -193,15 +193,10 @@ function SwarmInteractive({
   const [globe, setGlobe] = useState(initialGlobe);
   const [durationSec, setDurationSec] = useState(initialDuration);
 
-  const { rows, error, loading } = useQuery<SwarmDay>("/api/flight-swarm", {
-    dates,
-    bbox,
-    limit,
-  });
-
   const panelsRef = useRef<Record<string, PanelHandle>>({});
   const simRef = useRef(0);
   const scrubRef = useRef<HTMLInputElement | null>(null);
+  const autoplayedRef = useRef(false);
   const [playing, setPlaying] = useState(false);
 
   const renderFrame = useCallback((simSeconds: number) => {
@@ -217,26 +212,26 @@ function SwarmInteractive({
     for (const panel of Object.values(panelsRef.current)) panel.clear();
   }, []);
 
+  // Each panel fetches its own day and registers here when ready; the first
+  // one to arrive starts the clock — unless the user prefers reduced motion.
   const register = useCallback(
     (panelId: string, handle: PanelHandle | null) => {
       if (handle) {
         panelsRef.current[panelId] = handle;
         handle.draw(simRef.current);
+        if (!autoplayedRef.current) {
+          autoplayedRef.current = true;
+          const reduced = window.matchMedia?.(
+            "(prefers-reduced-motion: reduce)",
+          ).matches;
+          setPlaying(!reduced);
+        }
       } else {
         delete panelsRef.current[panelId];
       }
     },
     [],
   );
-
-  // Autoplay once the data is in — unless the user prefers reduced motion.
-  useEffect(() => {
-    if (!rows || rows.length === 0) return;
-    const reduced = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    setPlaying(!reduced);
-  }, [rows]);
 
   useEffect(() => {
     if (!playing) return;
@@ -286,25 +281,23 @@ function SwarmInteractive({
   return (
     <Card className="overflow-hidden">
       <CardContent className="p-0">
-        {error ? (
-          <p className="text-destructive p-4 text-sm">{error}</p>
-        ) : (
+        {
           <>
             <div
               className={comparing ? "grid gap-px sm:grid-cols-2" : "grid"}
             >
+              {/* Keyed WITHOUT the date on purpose: a date change must swap
+                  this panel's data in place, not remount its map — and must
+                  never touch the neighbouring panel. */}
               {dates.map((date, index) => (
                 <SwarmPanel
-                  key={`${index}|${date}|${JSON.stringify(bbox)}|${globe}`}
+                  key={`${index}|${JSON.stringify(bbox)}|${globe}`}
                   panelId={String(index)}
                   date={date}
                   onDateChange={(value) => setDate(index, value)}
-                  tracks={
-                    rows?.find((row) => row.date === date)?.tracks ?? null
-                  }
                   bbox={bbox}
                   globe={globe}
-                  loading={loading}
+                  limit={limit}
                   register={register}
                 />
               ))}
@@ -315,7 +308,6 @@ function SwarmInteractive({
                 size="icon-sm"
                 variant="ghost"
                 aria-label={playing ? "Pause" : "Play"}
-                disabled={loading}
                 onClick={() => setPlaying((value) => !value)}
               >
                 {playing ? <Pause /> : <Play />}
@@ -324,7 +316,6 @@ function SwarmInteractive({
                 size="icon-sm"
                 variant="ghost"
                 aria-label="Restart"
-                disabled={loading}
                 onClick={() => {
                   simRef.current = 0;
                   clearPanels();
@@ -412,7 +403,7 @@ function SwarmInteractive({
               scroll the maps to explore
             </p>
           </>
-        )}
+        }
       </CardContent>
     </Card>
   );
@@ -463,10 +454,9 @@ interface SwarmPanelProps {
   panelId: string;
   date: string;
   onDateChange: (value: string) => void;
-  tracks: number[][] | null;
   bbox: number[] | null;
   globe: boolean;
-  loading: boolean;
+  limit: number;
   register: (panelId: string, handle: PanelHandle | null) => void;
 }
 
@@ -484,12 +474,19 @@ function SwarmPanel({
   panelId,
   date,
   onDateChange,
-  tracks,
   bbox,
   globe,
-  loading,
+  limit,
   register,
 }: SwarmPanelProps) {
+  // Each panel owns its fetch, so changing this panel's day refetches this
+  // panel alone — the neighbour keeps its data, its map and its animation.
+  const { rows, error, loading } = useQuery<SwarmDay>("/api/flight-swarm", {
+    dates: [date],
+    bbox,
+    limit,
+  });
+  const tracks = rows?.[0]?.tracks ?? null;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mapRef = useRef<MapRef | null>(null);
   const counterRef = useRef<HTMLSpanElement | null>(null);
@@ -794,8 +791,6 @@ function SwarmPanel({
           <p className="text-muted-foreground p-4 text-sm">
             NEXT_PUBLIC_MAPBOX_TOKEN is not set — the map cannot render.
           </p>
-        ) : loading ? (
-          <Skeleton className="absolute inset-0" />
         ) : (
           <>
             <Map
@@ -813,6 +808,16 @@ function SwarmPanel({
               ref={canvasRef}
               className="pointer-events-none absolute inset-0 h-full w-full"
             />
+            {/* Overlays, not branches: the map stays mounted through a
+                refetch, so swapping this panel's day never flashes it. */}
+            {loading ? (
+              <Skeleton className="absolute inset-0 opacity-70" />
+            ) : null}
+            {error ? (
+              <p className="text-destructive bg-background/80 absolute inset-x-0 top-0 p-3 text-xs backdrop-blur">
+                {error}
+              </p>
+            ) : null}
           </>
         )}
       </div>

@@ -34,11 +34,11 @@ export interface LivePlanesParams {
   to?: string | null;
 }
 
-/** Default lookback (STD-06): the degraded single-account cadence is 90 s
- * (ADR-0005) and a poll adds OAuth + fetch + parse + insert on top, so 90 s
+/** Default lookback (STD-06): the degraded single-account cadence is 120 s
+ * (ADR-0005) and a poll adds OAuth + fetch + parse + insert on top, so 120 s
  * does NOT guarantee a poll landed inside the window. 2× the degraded
  * cadence absorbs one full degraded interval plus poll latency. */
-const DEFAULT_SINCE_SECONDS = 180;
+const DEFAULT_SINCE_SECONDS = 240;
 
 /**
  * Last known State Vector of each airborne aircraft within the window.

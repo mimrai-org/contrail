@@ -11,7 +11,7 @@ export interface AirspaceSummaryRow {
 
 export interface AirspaceSummaryParams {
   bbox?: BoundingBoxParams;
-  /** Lookback window; at the 45 s ingestion cadence, 90 s guarantees ≥1 poll. */
+  /** Lookback window; at the 60 s ingestion cadence, 120 s guarantees ≥1 poll. */
   sinceSeconds?: number;
 }
 
@@ -31,7 +31,7 @@ export interface AirspaceSummaryParams {
  */
 export async function querySummarizeAirspace({
   bbox,
-  sinceSeconds = 90,
+  sinceSeconds = 120,
 }: AirspaceSummaryParams = {}): Promise<AirspaceSummaryRow> {
   const bboxFilter = bbox
     ? `AND lat BETWEEN {latMin: Float64} AND {latMax: Float64}

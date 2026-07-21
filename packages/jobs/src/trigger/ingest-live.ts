@@ -21,7 +21,7 @@ import {
 } from "../opensky/rotation";
 import { OAuthCredentialError, TokenManager } from "../opensky/token-manager";
 
-/** Live Polls per run (~30 min at 45 s); the run then self-chains so each
+/** Live Polls per run (~40 min at 60 s); the run then self-chains so each
  * run stays bounded and readable in the dashboard. */
 const DEFAULT_POLLS_PER_RUN = 40;
 

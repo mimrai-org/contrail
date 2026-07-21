@@ -11,26 +11,26 @@ function healthyRotation(accounts = 2): AccountRotation {
 }
 
 describe("AccountRotation", () => {
-  test("alternates accounts round-robin at the 45 s base cadence", () => {
+  test("alternates accounts round-robin at the 60 s base cadence", () => {
     const rotation = healthyRotation();
     expect(rotation.next(0)).toBe(0);
     expect(rotation.next(0)).toBe(1);
     expect(rotation.next(0)).toBe(0);
     expect(rotation.next(0)).toBe(1);
-    expect(rotation.cadenceSeconds(0)).toBe(45);
+    expect(rotation.cadenceSeconds(0)).toBe(60);
   });
 
-  test("a 429 with Retry-After puts the account aside and degrades to 90 s", () => {
+  test("a 429 with Retry-After puts the account aside and degrades to 120 s", () => {
     const rotation = healthyRotation();
     rotation.report(1, { kind: "rate_limited", retryAfterS: 300 }, 0);
 
     expect(rotation.next(0)).toBe(0);
     expect(rotation.next(0)).toBe(0);
-    expect(rotation.cadenceSeconds(0)).toBe(90);
+    expect(rotation.cadenceSeconds(0)).toBe(120);
 
     // past the Retry-After the full round-robin resumes
     const later = 301_000;
-    expect(rotation.cadenceSeconds(later)).toBe(45);
+    expect(rotation.cadenceSeconds(later)).toBe(60);
     const picks = [rotation.next(later), rotation.next(later)];
     expect(picks.sort()).toEqual([0, 1]);
   });
@@ -48,8 +48,8 @@ describe("AccountRotation", () => {
     // threshold (3) reached → out for 15 min
     expect(rotation.next(0)).toBe(1);
     expect(rotation.next(14 * MIN)).toBe(1);
-    expect(rotation.cadenceSeconds(14 * MIN)).toBe(90);
-    expect(rotation.cadenceSeconds(16 * MIN)).toBe(45);
+    expect(rotation.cadenceSeconds(14 * MIN)).toBe(120);
+    expect(rotation.cadenceSeconds(16 * MIN)).toBe(60);
   });
 
   test("an ok poll resets the account's failure counter", () => {
@@ -79,13 +79,13 @@ describe("AccountRotation", () => {
     rotation.report(0, { kind: "rate_limited", retryAfterS: 30 }, 0);
     rotation.report(1, { kind: "rate_limited", retryAfterS: 10 }, 0);
 
-    expect(rotation.cadenceSeconds(0)).toBe(90);
+    expect(rotation.cadenceSeconds(0)).toBe(120);
   });
 
   test("with a single configured account the cadence is the degraded one", () => {
     const rotation = healthyRotation(1);
     expect(rotation.next(0)).toBe(0);
-    expect(rotation.cadenceSeconds(0)).toBe(90);
+    expect(rotation.cadenceSeconds(0)).toBe(120);
   });
 
   test("state survives the run boundary: a restored 429 still holds (JOBS-04)", () => {
@@ -97,9 +97,9 @@ describe("AccountRotation", () => {
     // account 1 stays aside in the successor run
     expect(restored.next(100_000)).toBe(0);
     expect(restored.next(100_000)).toBe(0);
-    expect(restored.cadenceSeconds(100_000)).toBe(90);
+    expect(restored.cadenceSeconds(100_000)).toBe(120);
     // and comes back once the original Retry-After expires
-    expect(restored.cadenceSeconds(601_000)).toBe(45);
+    expect(restored.cadenceSeconds(601_000)).toBe(60);
   });
 
   test("the round-robin resumes where it left off after a restore", () => {
@@ -139,9 +139,9 @@ describe("AccountRotation", () => {
     // Retry-After survives: account 0 stays aside, cadence degraded...
     expect(restored.next(MIN)).toBe(1);
     expect(restored.next(MIN)).toBe(1);
-    expect(restored.cadenceSeconds(MIN)).toBe(90);
+    expect(restored.cadenceSeconds(MIN)).toBe(120);
     // ...and the account returns once the original Retry-After expires.
-    expect(restored.cadenceSeconds(1_801_000)).toBe(45);
+    expect(restored.cadenceSeconds(1_801_000)).toBe(60);
   });
 
   test("a 429 without Retry-After uses the conservative fallback", () => {

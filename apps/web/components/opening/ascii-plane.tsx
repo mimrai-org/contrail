@@ -16,7 +16,9 @@ import {
   type Vec3,
 } from "./engine";
 
-const FONT_SIZE = 9;
+/** Cell size adapts to the viewport: finer glyphs on narrow screens give the
+ *  aircraft enough cells to resolve; desktop keeps a calmer grain. */
+const fontSizeFor = (w: number) => (w < 480 ? 6 : w < 900 ? 7 : 8);
 /** Cells brighter than this render in the accent colour (amber). */
 const HOT = 0.99;
 const CAM_DIST = 18;
@@ -68,8 +70,8 @@ export function AsciiPlane({
     let fb: Framebuffer | null = null;
     let cssW = 0;
     let cssH = 0;
-    let cellW = FONT_SIZE * 0.6;
-    const cellH = FONT_SIZE;
+    let cellW = 5;
+    let cellH = 8;
 
     // Star field in normalised coords so it survives resizes. `cull` staggers
     // which stars die first as the climb thins the sky out.
@@ -90,9 +92,11 @@ export function AsciiPlane({
       canvas.width = Math.max(1, Math.round(cssW * dpr));
       canvas.height = Math.max(1, Math.round(cssH * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.font = `${FONT_SIZE}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+      const fontSize = fontSizeFor(cssW);
+      ctx.font = `${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
       ctx.textBaseline = "top";
-      cellW = ctx.measureText("M").width || FONT_SIZE * 0.6;
+      cellH = fontSize;
+      cellW = ctx.measureText("M").width || fontSize * 0.6;
       fb = createFramebuffer(
         Math.max(2, Math.floor(cssW / cellW)),
         Math.max(2, Math.floor(cssH / cellH)),
@@ -198,7 +202,8 @@ export function AsciiPlane({
       const gain = lerp(1, 0.4, cruise) * dim;
       const centerX = buf.w / 2;
       const centerY = buf.h * lerp(lerp(0.55, 0.5, launch), 0.37, cruise);
-      const focalPx = Math.min(cssW * 1.7, cssH * 2.6);
+      // Narrow screens get a longer focal so the aircraft fills the width.
+      const focalPx = Math.min(cssW * (cssW < 640 ? 1.9 : 1.7), cssH * 2.6);
 
       clearFramebuffer(buf);
       if (planeVisible) {

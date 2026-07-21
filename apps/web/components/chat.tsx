@@ -41,6 +41,7 @@ import {
   MessageScrollerViewport,
 } from "@repo/ui/components/message-scroller";
 import { Spinner } from "@repo/ui/components/spinner";
+import { cn } from "@repo/ui/lib/utils";
 
 // Type-only: erased at compile time, so the Trigger task never enters the
 // client bundle. It is what makes tool parts and data parts typed end to end.

@@ -65,6 +65,7 @@ const HORIZON_COS = 0.06;
 
 const MIN_DATE = "2019-01-01";
 const MAX_DATE = "2021-06-30";
+const DATE_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The same region presets the playground auditioned with. */
 const REGIONS = [
@@ -113,13 +114,18 @@ function formatClock(simSeconds: number): string {
 }
 
 function formatDay(date: string): string {
+  const parsed = new Date(`${date}T00:00:00Z`);
+  // An impossible date (e.g. 2019-02-31) must degrade to the raw string —
+  // Intl.format throws a RangeError on invalid dates, which would take the
+  // whole chat down with it.
+  if (Number.isNaN(parsed.getTime())) return date;
   return new Intl.DateTimeFormat("en-GB", {
     weekday: "long",
     day: "2-digit",
     month: "long",
     year: "numeric",
     timeZone: "UTC",
-  }).format(new Date(`${date}T00:00:00Z`));
+  }).format(parsed);
 }
 
 /**
@@ -150,18 +156,43 @@ function formatDay(date: string): string {
  * (screen-space, so they reset on camera moves).
  */
 export function FlightSwarm({ props }: FlightSwarmRenderProps) {
+  // The Renderer re-parses on every stream chunk, so this component can
+  // mount with a half-typed props object — dates like "2019-04-0" mid-token.
+  // Only complete ISO days pass; until one arrives, hold a placeholder.
+  // When the stream finishes, the props (and therefore the key) change and
+  // the real thing mounts fresh.
+  const dates = (props.dates ?? [])
+    .filter((date) => typeof date === "string" && DATE_SHAPE.test(date))
+    .slice(0, 2);
+  const bbox =
+    Array.isArray(props.bbox) &&
+    props.bbox.length === 4 &&
+    props.bbox.every((value) => typeof value === "number")
+      ? props.bbox
+      : null;
   const resetKey = JSON.stringify([
-    props.dates,
-    props.bbox ?? null,
+    dates,
+    bbox,
     props.durationSec ?? null,
     props.globe ?? null,
   ]);
+
+  if (dates.length === 0) {
+    return (
+      <Card className="overflow-hidden">
+        <CardContent className="p-0">
+          <Skeleton className="h-[380px] w-full" />
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <SwarmInteractive
       key={resetKey}
       title={props.title}
-      initialDates={props.dates.slice(0, 2)}
-      initialBbox={props.bbox ?? null}
+      initialDates={dates}
+      initialBbox={bbox}
       initialDuration={props.durationSec ?? 45}
       initialGlobe={Boolean(props.globe)}
       limit={props.limit ?? 60000}

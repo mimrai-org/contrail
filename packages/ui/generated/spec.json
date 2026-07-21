@@ -34,7 +34,7 @@
     },
     "FlightSwarm": {
       "signature": "FlightSwarm(title: string, dates: string[], bbox?: number[], durationSec?: number, globe?: boolean)",
-      "description": "A real day of traffic replayed as moving dots — every flight travels origin→destination on a shared clock, so thousands of dots draining to hundreds IS the COVID collapse. One date for a single day; two dates side by side for a before/after (match weekdays, e.g. 2019-04-03 vs 2020-04-01, both Wednesdays). The most dramatic COVID visual; positions are interpolated between airports, not radar tracks."
+      "description": "A real day of traffic replayed as moving dots — every flight travels origin→destination on a shared clock, so thousands of dots draining to hundreds IS the COVID collapse. One date for a single day; two dates side by side for a before/after (match weekdays, e.g. 2019-04-03 vs 2020-04-01, both Wednesdays). The most dramatic COVID visual; positions are interpolated between airports, not radar tracks. You set the opening state only — the reader can change days, region, projection and speed on the component itself."
     }
   },
   "schema": {
@@ -483,7 +483,7 @@
           "dates"
         ],
         "additionalProperties": false,
-        "description": "A real day of traffic replayed as moving dots — every flight travels origin→destination on a shared clock, so thousands of dots draining to hundreds IS the COVID collapse. One date for a single day; two dates side by side for a before/after (match weekdays, e.g. 2019-04-03 vs 2020-04-01, both Wednesdays). The most dramatic COVID visual; positions are interpolated between airports, not radar tracks."
+        "description": "A real day of traffic replayed as moving dots — every flight travels origin→destination on a shared clock, so thousands of dots draining to hundreds IS the COVID collapse. One date for a single day; two dates side by side for a before/after (match weekdays, e.g. 2019-04-03 vs 2020-04-01, both Wednesdays). The most dramatic COVID visual; positions are interpolated between airports, not radar tracks. You set the opening state only — the reader can change days, region, projection and speed on the component itself."
       }
     }
   },

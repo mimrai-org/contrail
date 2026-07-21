@@ -30,8 +30,7 @@ export interface FlightSwarmProps {
 /**
  * Structural subset of ComponentRenderProps: the playground renders this
  * component directly (no renderNode to hand it), and a `{ props }`-only
- * signature stays assignable to the library's renderer type if FlightSwarm
- * graduates into the OpenUI library.
+ * signature stays assignable to the library's renderer type.
  */
 type FlightSwarmRenderProps = Pick<
   ComponentRenderProps<FlightSwarmProps>,
@@ -58,6 +57,38 @@ const D2R = Math.PI / 180;
 /** cos of the visibility cutoff from the globe's screen-facing center (~86°). */
 const HORIZON_COS = 0.06;
 
+const MIN_DATE = "2019-01-01";
+const MAX_DATE = "2021-06-30";
+
+/** The same region presets the playground auditioned with. */
+const REGIONS = [
+  { key: "world", label: "World", bbox: null as number[] | null },
+  { key: "europe", label: "Europe", bbox: [34, 62, -12, 32] },
+  { key: "conus", label: "CONUS", bbox: [24, 50, -125, -66] },
+];
+
+const DURATIONS = [30, 45, 90];
+
+function clampDate(value: string): string {
+  if (value < MIN_DATE) return MIN_DATE;
+  if (value > MAX_DATE) return MAX_DATE;
+  return value;
+}
+
+/**
+ * The natural second day for a comparison: the same calendar day one year
+ * across the collapse (2019↔2020; 2021 pairs back to 2019). Leap day maps to
+ * Feb 28, and everything clamps into the dataset window.
+ */
+function counterpartDate(date: string): string {
+  const year = date.slice(0, 4);
+  let monthDay = date.slice(4);
+  if (monthDay === "-02-29") monthDay = "-02-28";
+  const counterpart =
+    year === "2019" ? `2020${monthDay}` : `2019${monthDay}`;
+  return clampDate(counterpart);
+}
+
 function formatClock(simSeconds: number): string {
   const clamped = Math.max(0, Math.min(DAY_SECONDS, simSeconds));
   const h = Math.floor(clamped / 3600) % 24;
@@ -80,6 +111,12 @@ function formatDay(date: string): string {
  * days side by side share one clock, so April 2019's thousands and April
  * 2020's hundreds drain in lockstep.
  *
+ * The agent supplies the OPENING state; the reader owns it from there. The
+ * controls the playground auditioned live inside the component now: per-panel
+ * date pickers, one/two-day comparison, region presets, flat/globe and day
+ * length. A fresh agent emission (new props) resets the interaction via the
+ * key on SwarmInteractive.
+ *
  * Positions are interpolated between origin and destination across each
  * flight's firstseen→lastseen window (the dataset has no en-route tracks);
  * the caption says so. Rendering is a single rAF loop over typed arrays on
@@ -88,24 +125,62 @@ function formatDay(date: string): string {
  * - Fast path (mercator, camera idle): endpoints are projected to pixels
  *   once, and each frame lerps in pixel space. ~100K flights at 60 fps.
  * - Direct path (globe, or while the user pans/zooms): only the flights
- *   airborne at sim-time (~10% of a day) are projected via map.project()
- *   each frame, so the maps stay fully interactive and the globe's
- *   spherical projection is honoured. Far-side dots are culled by angular
- *   distance from the view center.
+ *   airborne at sim-time (~10% of a day) are projected through the live
+ *   camera each frame; on the globe, the far hemisphere is culled by angular
+ *   distance so back-side dots don't fold into the visible disc.
  *
  * Additive blending makes overlapping dots burn brighter, which is how
  * density reads as heat; a destination-out fade leaves comet trails
  * (screen-space, so they reset on camera moves).
  */
 export function FlightSwarm({ props }: FlightSwarmRenderProps) {
-  const durationSec = props.durationSec ?? 45;
-  const globe = Boolean(props.globe);
-  const dates = useMemo(() => props.dates.slice(0, 2), [props.dates]);
+  const resetKey = JSON.stringify([
+    props.dates,
+    props.bbox ?? null,
+    props.durationSec ?? null,
+    props.globe ?? null,
+  ]);
+  return (
+    <SwarmInteractive
+      key={resetKey}
+      title={props.title}
+      initialDates={props.dates.slice(0, 2)}
+      initialBbox={props.bbox ?? null}
+      initialDuration={props.durationSec ?? 45}
+      initialGlobe={Boolean(props.globe)}
+      limit={props.limit ?? 60000}
+    />
+  );
+}
+
+interface SwarmInteractiveProps {
+  title: string;
+  initialDates: string[];
+  initialBbox: number[] | null;
+  initialDuration: number;
+  initialGlobe: boolean;
+  limit: number;
+}
+
+function SwarmInteractive({
+  title,
+  initialDates,
+  initialBbox,
+  initialDuration,
+  initialGlobe,
+  limit,
+}: SwarmInteractiveProps) {
+  const [dates, setDates] = useState<string[]>(() =>
+    initialDates.map(clampDate),
+  );
+  const [bbox, setBbox] = useState<number[] | null>(initialBbox);
+  const [globe, setGlobe] = useState(initialGlobe);
+  const [durationSec, setDurationSec] = useState(initialDuration);
 
   const { rows, error, loading } = useQuery<SwarmDay>("/api/flight-swarm", {
     dates,
-    bbox: props.bbox ?? null,
-    limit: props.limit ?? 60000,
+    bbox,
+    limit,
   });
 
   const panelsRef = useRef<Record<string, PanelHandle>>({});
@@ -127,12 +202,12 @@ export function FlightSwarm({ props }: FlightSwarmRenderProps) {
   }, []);
 
   const register = useCallback(
-    (date: string, handle: PanelHandle | null) => {
+    (panelId: string, handle: PanelHandle | null) => {
       if (handle) {
-        panelsRef.current[date] = handle;
+        panelsRef.current[panelId] = handle;
         handle.draw(simRef.current);
       } else {
-        delete panelsRef.current[date];
+        delete panelsRef.current[panelId];
       }
     },
     [],
@@ -179,6 +254,19 @@ export function FlightSwarm({ props }: FlightSwarmRenderProps) {
     [clearPanels, renderFrame],
   );
 
+  const setDate = useCallback((index: number, value: string) => {
+    if (!value) return;
+    const next = clampDate(value);
+    setDates((current) =>
+      current.map((date, i) => (i === index ? next : date)),
+    );
+  }, []);
+
+  const comparing = dates.length > 1;
+  const activeRegion = REGIONS.find(
+    (region) => JSON.stringify(region.bbox) === JSON.stringify(bbox),
+  );
+
   return (
     <Card className="overflow-hidden">
       <CardContent className="p-0">
@@ -187,18 +275,18 @@ export function FlightSwarm({ props }: FlightSwarmRenderProps) {
         ) : (
           <>
             <div
-              className={
-                dates.length > 1 ? "grid gap-px sm:grid-cols-2" : "grid"
-              }
+              className={comparing ? "grid gap-px sm:grid-cols-2" : "grid"}
             >
-              {dates.map((date) => (
+              {dates.map((date, index) => (
                 <SwarmPanel
-                  key={date}
+                  key={`${index}|${date}|${JSON.stringify(bbox)}|${globe}`}
+                  panelId={String(index)}
                   date={date}
+                  onDateChange={(value) => setDate(index, value)}
                   tracks={
                     rows?.find((row) => row.date === date)?.tracks ?? null
                   }
-                  bbox={props.bbox ?? null}
+                  bbox={bbox}
                   globe={globe}
                   loading={loading}
                   register={register}
@@ -241,9 +329,71 @@ export function FlightSwarm({ props }: FlightSwarmRenderProps) {
                 onChange={(event) => scrubTo(Number(event.target.value))}
               />
             </div>
+
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t px-4 py-2">
+              <ControlGroup label="Days">
+                <ToggleChip
+                  active={!comparing}
+                  onClick={() => setDates((current) => current.slice(0, 1))}
+                >
+                  One
+                </ToggleChip>
+                <ToggleChip
+                  active={comparing}
+                  onClick={() =>
+                    setDates((current) =>
+                      current.length > 1
+                        ? current
+                        : [
+                            current[0] ?? MIN_DATE,
+                            counterpartDate(current[0] ?? MIN_DATE),
+                          ],
+                    )
+                  }
+                >
+                  Compare
+                </ToggleChip>
+              </ControlGroup>
+              <ControlGroup label="Region">
+                {REGIONS.map((region) => (
+                  <ToggleChip
+                    key={region.key}
+                    active={activeRegion?.key === region.key}
+                    onClick={() => setBbox(region.bbox)}
+                  >
+                    {region.label}
+                  </ToggleChip>
+                ))}
+                {!activeRegion && bbox ? (
+                  <ToggleChip active onClick={() => undefined}>
+                    Custom
+                  </ToggleChip>
+                ) : null}
+              </ControlGroup>
+              <ControlGroup label="View">
+                <ToggleChip active={!globe} onClick={() => setGlobe(false)}>
+                  Flat
+                </ToggleChip>
+                <ToggleChip active={globe} onClick={() => setGlobe(true)}>
+                  Globe
+                </ToggleChip>
+              </ControlGroup>
+              <ControlGroup label="Day length">
+                {DURATIONS.map((seconds) => (
+                  <ToggleChip
+                    key={seconds}
+                    active={durationSec === seconds}
+                    onClick={() => setDurationSec(seconds)}
+                  >
+                    {seconds}s
+                  </ToggleChip>
+                ))}
+              </ControlGroup>
+            </div>
+
             <p className="text-muted-foreground border-t px-4 py-2 text-[11px]">
-              {props.title} · positions interpolated origin→destination · one
-              day ≈ {durationSec}s · drag / scroll the maps to explore
+              {title} · positions interpolated origin→destination · drag /
+              scroll the maps to explore
             </p>
           </>
         )}
@@ -252,13 +402,56 @@ export function FlightSwarm({ props }: FlightSwarmRenderProps) {
   );
 }
 
+function ControlGroup({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-muted-foreground font-mono text-[10px] tracking-widest uppercase">
+        {label}
+      </span>
+      <div className="flex flex-wrap gap-1">{children}</div>
+    </div>
+  );
+}
+
+function ToggleChip({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={
+        active
+          ? "bg-secondary text-foreground rounded px-2 py-0.5 text-[11px] font-medium"
+          : "text-muted-foreground hover:text-foreground rounded px-2 py-0.5 text-[11px] transition-colors"
+      }
+    >
+      {children}
+    </button>
+  );
+}
+
 interface SwarmPanelProps {
+  panelId: string;
   date: string;
+  onDateChange: (value: string) => void;
   tracks: number[][] | null;
   bbox: number[] | null;
   globe: boolean;
   loading: boolean;
-  register: (date: string, handle: PanelHandle | null) => void;
+  register: (panelId: string, handle: PanelHandle | null) => void;
 }
 
 interface TrackArrays {
@@ -272,7 +465,9 @@ interface TrackArrays {
 }
 
 function SwarmPanel({
+  panelId,
   date,
+  onDateChange,
   tracks,
   bbox,
   globe,
@@ -283,6 +478,7 @@ function SwarmPanel({
   const mapRef = useRef<MapRef | null>(null);
   const counterRef = useRef<HTMLSpanElement | null>(null);
   const timeRef = useRef<HTMLSpanElement | null>(null);
+  const dateInputRef = useRef<HTMLInputElement | null>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
   const sizeRef = useRef({ w: 0, h: 0 });
   const movingRef = useRef(false);
@@ -479,7 +675,8 @@ function SwarmPanel({
     sizeCanvas();
     projectedRef.current = null;
     projectEndpoints();
-    register(date, { draw, clear });
+    clear();
+    register(panelId, { draw, clear });
 
     const map = mapRef.current.getMap();
     const onResize = () => {
@@ -504,12 +701,12 @@ function SwarmPanel({
       map.off("resize", onResize);
       map.off("move", onMove);
       map.off("moveend", onMoveEnd);
-      register(date, null);
+      register(panelId, null);
     };
   }, [
     arrays,
     mapReady,
-    date,
+    panelId,
     sizeCanvas,
     projectEndpoints,
     draw,
@@ -533,7 +730,40 @@ function SwarmPanel({
   return (
     <div className="bg-background">
       <div className="flex items-baseline justify-between gap-2 border-b px-3 py-2">
-        <span className="font-mono text-xs sm:text-sm">{formatDay(date)}</span>
+        <span className="relative flex items-baseline gap-2">
+          {/* The date itself is the picker trigger: click the label, get the
+              native calendar via the visually-hidden input underneath. */}
+          <button
+            type="button"
+            title="Change day"
+            onClick={() => {
+              const input = dateInputRef.current;
+              if (!input) return;
+              try {
+                input.showPicker();
+              } catch {
+                input.click();
+              }
+            }}
+            className="hover:text-sky-300 cursor-pointer font-mono text-xs transition-colors sm:text-sm"
+          >
+            {formatDay(date)}{" "}
+            <span aria-hidden className="text-muted-foreground">
+              ▾
+            </span>
+          </button>
+          <input
+            ref={dateInputRef}
+            type="date"
+            value={date}
+            min={MIN_DATE}
+            max={MAX_DATE}
+            aria-label="Change day"
+            tabIndex={-1}
+            onChange={(event) => onDateChange(event.target.value)}
+            className="pointer-events-none absolute bottom-0 left-0 h-px w-px opacity-0"
+          />
+        </span>
         <span className="flex items-baseline gap-3">
           <span className="text-muted-foreground font-mono text-[10px] tabular-nums">
             {tracks ? `${tracks.length.toLocaleString("en-US")} flights` : ""}

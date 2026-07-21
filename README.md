@@ -149,6 +149,11 @@ and how many are airborne at any instant.
   (screen-space, so they reset while the camera moves). Two days side by side
   share one clock: April 2019's thousands and April 2020's hundreds drain in
   lockstep.
+- **Interactive after the answer**: the agent only sets the opening state.
+  The reader can click a panel's date to pick another day, toggle one-day vs
+  comparison, switch region presets (World / Europe / CONUS), flip flat ↔
+  globe, change the day length, scrub the clock, and pan/zoom the maps. A new
+  agent emission resets the interaction.
 
 Audition it without the agent at `/playground/swarm` (day pairs, region
 presets, flat/globe, day length).

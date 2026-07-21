@@ -11,6 +11,8 @@
  * `requestAnimationFrame` hands over.
  */
 
+import { curvePointAt } from "@repo/ui/openui/spline";
+
 /** Replay speeds, as multiples of real time. */
 export const PLAYBACK_SPEEDS = [1, 10, 60] as const;
 
@@ -133,17 +135,25 @@ export function bearingBetween(a: PathPoint, b: PathPoint): number {
 }
 
 /**
- * Where the aircraft is at `clock`, linearly interpolated between the two
- * State Vectors that bracket it.
+ * Where the aircraft is at `clock`, on the curve that is drawn for it.
  *
  * Interpolation is not decoration. Vectors are ~25 s apart at the observed p50
  * cadence, so stepping vector-to-vector would render as a stutter at 1× and a
  * strobe at 60×.
  *
- * Straight-line between samples, deliberately: it is exactly what the drawn
- * path does, so the marker can never drift off the line it is following. A
- * smoother curve would look better and be a different claim about where the
- * aircraft was.
+ * This used to read: "Straight-line between samples, deliberately... A smoother
+ * curve would look better and be a different claim about where the aircraft
+ * was." The second half of that was wrong, and the reasoning is worth keeping
+ * because it is easy to re-derive. A straight segment between two vectors is
+ * *already* a claim about where the aircraft was in between — it is linear
+ * interpolation. Swapping it for a curve that still passes through every
+ * observed vector does not add a claim, it changes the shape of one that was
+ * always being made, and the curve is the better guess: aircraft do not fly
+ * polygons.
+ *
+ * The first half was right and still governs: the marker must sit on the drawn
+ * path. Both call `curvePointAt` with the same segment and the same local
+ * parameter, so drift is impossible by construction rather than by agreement.
  */
 export function interpolatePosition(
   path: readonly PathPoint[],
@@ -178,11 +188,26 @@ export function interpolatePosition(
   // Two vectors sharing a timestamp would divide by zero; sit on the earlier
   // one rather than producing NaN coordinates that silently blank the marker.
   const f = span > 0 ? (clock - a.ts) / span : 0;
-  return {
-    lon: a.lon + (b.lon - a.lon) * f,
-    lat: a.lat + (b.lat - a.lat) * f,
-    bearing: bearingBetween(a, b),
-  };
+
+  const here = curvePointAt(path, low, f);
+  return { ...here, bearing: curveBearing(path, low, f) };
+}
+
+/**
+ * Which way the curve is heading at `u` along segment `index`.
+ *
+ * Sampled either side rather than differentiated: the closed-form tangent of a
+ * non-uniform Catmull-Rom is long enough to be worth avoiding for a value that
+ * only has to be accurate to a fraction of a degree of icon rotation. The
+ * offset stays inside the segment so the sample never crosses a vector, where
+ * the tangent legitimately changes.
+ */
+function curveBearing(path: readonly PathPoint[], index: number, u: number): number {
+  const EPSILON = 0.01;
+  const before = curvePointAt(path, index, Math.max(0, u - EPSILON));
+  const after = curvePointAt(path, index, Math.min(1, u + EPSILON));
+  // Degrees carry no `ts`, and bearingBetween only reads lon/lat.
+  return bearingBetween(before as PathPoint, after as PathPoint);
 }
 
 /**

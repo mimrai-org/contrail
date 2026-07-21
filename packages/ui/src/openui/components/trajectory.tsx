@@ -3,7 +3,12 @@
 import type { ComponentRenderProps } from "@openuidev/react-lang";
 import { Pause, Play } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import Map, { Layer, Source, type MapMouseEvent } from "react-map-gl/mapbox";
+import Map, {
+  Layer,
+  Source,
+  type MapEvent,
+  type MapMouseEvent,
+} from "react-map-gl/mapbox";
 import {
   CartesianGrid,
   Line,
@@ -25,6 +30,8 @@ import {
   seekTarget,
   type PlaybackSpeed,
 } from "@repo/ui/openui/playback";
+import { addPlaneImage, PLANE_IMAGE_ID } from "@repo/ui/openui/plane-icon";
+import { curveCoordinates } from "@repo/ui/openui/spline";
 import { usePlayback } from "@repo/ui/openui/use-playback";
 import { useQuery } from "@repo/ui/openui/use-query";
 
@@ -177,6 +184,10 @@ function pathBounds(rows: TrajectoryRow[]): [[number, number], [number, number]]
  */
 export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
   const [activeEvent, setActiveEvent] = useState<string | null>(null);
+  // Whether the aircraft image actually registered. Drives the choice between
+  // the icon and the glyph — asserted, never assumed, because the failure this
+  // guards against is invisible: a symbol layer with no image draws nothing.
+  const [planeReady, setPlaneReady] = useState(false);
 
   // Torn down on unmount so a Trajectory that disappears mid-drag does not
   // leave window listeners behind — the same class of leak as an orphaned
@@ -217,7 +228,9 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
           properties: {},
           geometry: {
             type: "LineString" as const,
-            coordinates: path.map((row) => [row.lon, row.lat]),
+            // Tessellated through every observed vector, never past one — see
+            // spline.ts. The marker walks this same curve.
+            coordinates: curveCoordinates(path),
           },
         },
       ],
@@ -516,6 +529,9 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
               initialViewState={{ bounds, fitBoundsOptions: { padding: 48 } }}
               mapStyle="mapbox://styles/mapbox/dark-v11"
               interactiveLayerIds={["trajectory-events"]}
+              onLoad={(event: MapEvent) => {
+                void addPlaneImage(event.target).then(setPlaneReady);
+              }}
               onMouseMove={onMapHover}
               onMouseLeave={() => setActiveEvent(null)}
               style={{ width: "100%", height: "100%" }}
@@ -558,33 +574,50 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
               {/* Declared after the events so the aircraft draws on top of a
                   marker it is currently passing through. */}
               <Source id="trajectory-marker-src" type="geojson" data={markerGeojson}>
-                <Layer
-                  id="trajectory-marker"
-                  type="symbol"
-                  // A rotated glyph, not a sprite icon. `dark-v11` has no
-                  // `airport-15` in its sprite — Mapbox dropped the Maki size
-                  // suffix — and a missing icon renders as nothing at all,
-                  // which during replay looks exactly like playback not
-                  // working. Glyphs come from the style's font stack, so this
-                  // cannot silently vanish the same way.
-                  layout={{
-                    "text-field": "▲",
-                    // Bearing comes from the segment, never from the State
-                    // Vector's heading field — that is ~8% null, and an
-                    // aircraft pointing north because a value was missing is a
-                    // claim the data does not support.
-                    "text-rotate": ["get", "bearing"],
-                    "text-rotation-alignment": "map",
-                    "text-allow-overlap": true,
-                    "text-ignore-placement": true,
-                    "text-size": 16,
-                  }}
-                  paint={{
-                    "text-color": "#ffffff",
-                    "text-halo-color": "#0b1220",
-                    "text-halo-width": 1.5,
-                  }}
-                />
+                {/* Two layers rather than one with a switched layout: swapping
+                    `text-field` for `icon-image` on a live layer leaves the
+                    unset property behind, and mounting whichever one is
+                    warranted keeps the removal to Mapbox. Bearing, in both
+                    cases, comes from the drawn curve's tangent — never from the
+                    State Vector's `heading`, which is ~8% null, and an aircraft
+                    pointing north because a value was missing is a claim the
+                    data does not support. */}
+                {planeReady ? (
+                  <Layer
+                    id="trajectory-marker"
+                    type="symbol"
+                    // Safe because `planeReady` is the return of `hasImage`
+                    // after registration, not an assumption that it worked.
+                    layout={{
+                      "icon-image": PLANE_IMAGE_ID,
+                      "icon-rotate": ["get", "bearing"],
+                      "icon-rotation-alignment": "map",
+                      "icon-allow-overlap": true,
+                      "icon-ignore-placement": true,
+                    }}
+                  />
+                ) : (
+                  <Layer
+                    id="trajectory-marker-glyph"
+                    type="symbol"
+                    // The fallback the icon path is measured against: glyphs
+                    // come from the style's font stack, so a marker always
+                    // renders even if the image never arrives.
+                    layout={{
+                      "text-field": "▲",
+                      "text-rotate": ["get", "bearing"],
+                      "text-rotation-alignment": "map",
+                      "text-allow-overlap": true,
+                      "text-ignore-placement": true,
+                      "text-size": 16,
+                    }}
+                    paint={{
+                      "text-color": "#ffffff",
+                      "text-halo-color": "#0b1220",
+                      "text-halo-width": 1.5,
+                    }}
+                  />
+                )}
               </Source>
             </Map>
           )}

@@ -59,6 +59,10 @@ Live radar Component: recent State Vectors as aircraft positioned and oriented b
 The most recent State Vector of an aircraft as presented by the Livemap.
 _Avoid_: airplane (in the contract), aircraft
 
+**Trajectory**:
+Component drawing one aircraft's flown path from its observed State Vectors, with the altitude profile and detected Events marked on both. The vertices are observed; the path between them is drawn.
+_Avoid_: track, route, flight path
+
 **TrendChart**:
 Component drawing flight volume over time (day or month granularity) — the COVID collapse curve. Its markers pin well-known dated events; they pair with the curve, never assert causes.
 

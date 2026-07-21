@@ -1,0 +1,717 @@
+"use client";
+
+import type { ComponentRenderProps } from "@openuidev/react-lang";
+import { Pause, Play } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import Map, { Layer, Source, type MapMouseEvent } from "react-map-gl/mapbox";
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ReferenceDot,
+  ReferenceLine,
+  XAxis,
+  YAxis,
+} from "recharts";
+
+import { Card, CardContent } from "@repo/ui/components/card";
+import { ChartContainer, type ChartConfig } from "@repo/ui/components/chart";
+import { Skeleton } from "@repo/ui/components/skeleton";
+import {
+  interpolatePosition,
+  isEventLive,
+  PLAYBACK_SPEEDS,
+  progressFraction,
+  seekTarget,
+  type PlaybackSpeed,
+} from "@repo/ui/openui/playback";
+import { usePlayback } from "@repo/ui/openui/use-playback";
+import { useQuery } from "@repo/ui/openui/use-query";
+
+import "mapbox-gl/dist/mapbox-gl.css";
+
+/**
+ * The three kinematic detectors, mirrored from `@repo/db`'s `EVENT_KINDS`.
+ *
+ * Restated rather than imported: `@repo/ui` deliberately does not depend on
+ * the database package — the whole point of the OpenUI boundary is that a
+ * component knows the *shape* of a payload, not where it came from. The
+ * contract test in `packages/db` is what keeps the two lists in step.
+ */
+export const TRAJECTORY_EVENT_KINDS = [
+  "orbit",
+  "vertical_rate",
+  "sharp_turn",
+] as const;
+
+type EventKind = (typeof TRAJECTORY_EVENT_KINDS)[number];
+
+export interface TrajectoryProps {
+  title: string;
+  icao24: string;
+  /** ISO 8601 start. Required — a Trajectory has no default interval. */
+  from: string;
+  /** ISO 8601 end. Required. */
+  to: string;
+  /** Event kind to emphasise; the others stay drawn but recede. */
+  highlight?: EventKind | null;
+}
+
+/** One State Vector, as `/api/trajectory` returns it. */
+interface TrajectoryRow {
+  ts: number;
+  lon: number;
+  lat: number;
+  baro_altitude: number | null;
+  velocity: number | null;
+  heading: number | null;
+  vertical_rate: number | null;
+  on_ground: 0 | 1;
+}
+
+/** One Event, as `/api/flight-events` returns it. */
+interface EventRow {
+  event_id: string;
+  icao24: string;
+  callsign: string;
+  kind: EventKind;
+  started_at: number;
+  ended_at: number;
+  magnitude: number;
+  lon: number;
+  lat: number;
+  alt_m: number | null;
+  points: number;
+}
+
+const KIND_COLOR: Record<EventKind, string> = {
+  orbit: "#f59e0b",
+  vertical_rate: "#a78bfa",
+  sharp_turn: "#fb7185",
+};
+
+const KIND_LABEL: Record<EventKind, string> = {
+  orbit: "Orbit",
+  vertical_rate: "Vertical rate",
+  sharp_turn: "Sharp turn",
+};
+
+/** See MAGNITUDE_UNITS in `@repo/db` — a magnitude without its unit is a number with no meaning. */
+const KIND_UNIT: Record<EventKind, string> = {
+  orbit: "°/min",
+  vertical_rate: "m/s",
+  sharp_turn: "°/s",
+};
+
+const PATH_COLOR = "#38bdf8";
+
+const chartConfig = {
+  altitude: { label: "Altitude", color: PATH_COLOR },
+} satisfies ChartConfig;
+
+/**
+ * The profile's plot geometry, shared by the chart and the playback cursor.
+ *
+ * The cursor is an overlay rather than a `ReferenceLine`, so it has to know
+ * where recharts put the plot area. Held here as constants because they are
+ * the same numbers in both places — if the chart's axis width or margin
+ * changes and this does not, the cursor drifts away from the data it points
+ * at, which is precisely the disagreement replay must not have.
+ */
+const Y_AXIS_WIDTH = 64;
+const CHART_MARGIN = { top: 8, right: 12, bottom: 0, left: 0 } as const;
+/** Default recharts XAxis height — the band below the plot that the cursor must not cross. */
+const X_AXIS_HEIGHT = 30;
+
+/** UTC clock time — the Window is stated in UTC everywhere else, and a local-time axis would silently disagree with it. */
+function formatClock(epochSeconds: number) {
+  return new Date(epochSeconds * 1000).toISOString().slice(11, 16);
+}
+
+/**
+ * The bounding box of the drawn path, as Mapbox wants it.
+ *
+ * Returned as `null` rather than a default view for an empty path: an empty
+ * result must be said out loud, not framed over the middle of the country as
+ * though the aircraft were there.
+ */
+function pathBounds(rows: TrajectoryRow[]): [[number, number], [number, number]] | null {
+  if (rows.length === 0) return null;
+  let west = Infinity;
+  let south = Infinity;
+  let east = -Infinity;
+  let north = -Infinity;
+  for (const row of rows) {
+    if (row.lon < west) west = row.lon;
+    if (row.lon > east) east = row.lon;
+    if (row.lat < south) south = row.lat;
+    if (row.lat > north) north = row.lat;
+  }
+  // A stationary aircraft collapses the box to a point, which Mapbox cannot
+  // fit. Pad it into something with area rather than letting fitBounds throw.
+  if (west === east) {
+    west -= 0.01;
+    east += 0.01;
+  }
+  if (south === north) {
+    south -= 0.01;
+    north += 0.01;
+  }
+  return [
+    [west, south],
+    [east, north],
+  ];
+}
+
+/**
+ * One aircraft's flown path, with the Events the detectors found on it.
+ *
+ * Two views of the same interval: the ground track on the map, and altitude
+ * against time beneath it. Every Event is marked in **both**, so a turn on the
+ * map and the altitude it happened at are visibly the same moment — hovering
+ * either marker lights up its twin.
+ *
+ * The agent supplies an address and an interval; both reads happen here, over
+ * exactly the same interval, so the markers can never annotate a span the path
+ * does not cover.
+ */
+export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
+  const [activeEvent, setActiveEvent] = useState<string | null>(null);
+
+  // Torn down on unmount so a Trajectory that disappears mid-drag does not
+  // leave window listeners behind — the same class of leak as an orphaned
+  // frame request, just quieter. Declared here, above every early return, so
+  // the hook order cannot change between renders.
+  const endDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => endDrag.current?.(), []);
+
+  const window = { icao24: props.icao24, from: props.from, to: props.to };
+
+  const {
+    rows: vectors,
+    error,
+    loading,
+    notice,
+  } = useQuery<TrajectoryRow>("/api/trajectory", window);
+
+  // A second read rather than one joined payload: the Events are a different
+  // grain (a handful of intervals, not thousands of points) and they are
+  // useful on their own. Failing to load them must not take the path down
+  // with them, so their error is reported beside the path, not instead of it.
+  const { rows: events, error: eventsError } = useQuery<EventRow>(
+    "/api/flight-events",
+    window,
+  );
+
+  // Memoised rather than `?? []`, so a fresh empty array does not re-key every
+  // downstream useMemo on each render.
+  const path = useMemo(() => vectors ?? [], [vectors]);
+  const eventRows = useMemo(() => events ?? [], [events]);
+
+  const pathGeojson = useMemo(
+    () => ({
+      type: "FeatureCollection" as const,
+      features: [
+        {
+          type: "Feature" as const,
+          properties: {},
+          geometry: {
+            type: "LineString" as const,
+            coordinates: path.map((row) => [row.lon, row.lat]),
+          },
+        },
+      ],
+    }),
+    [path],
+  );
+
+  // The playable span is the path's own extent, not the requested interval:
+  // asking for five hours and receiving forty minutes of coverage must replay
+  // the forty minutes, not sit still through four hours of nothing.
+  const start = path[0]?.ts ?? 0;
+  const end = path[path.length - 1]?.ts ?? 0;
+  const { clock, playing, speed, toggle, setSpeed, seek } = usePlayback(
+    start,
+    end,
+  );
+
+  const marker = useMemo(() => interpolatePosition(path, clock), [path, clock]);
+
+  const markerGeojson = useMemo(
+    () => ({
+      type: "FeatureCollection" as const,
+      features: marker
+        ? [
+            {
+              type: "Feature" as const,
+              geometry: {
+                type: "Point" as const,
+                coordinates: [marker.lon, marker.lat],
+              },
+              properties: { bearing: marker.bearing },
+            },
+          ]
+        : [],
+    }),
+    [marker],
+  );
+
+  // An Event is lit while playback is inside it. Hover is the same channel, so
+  // a hovered marker and a passed-through one cannot disagree about what
+  // "highlighted" means.
+  //
+  // Collapsed to a sorted key first: this recomputes every frame, but the key
+  // only *changes* when the lit set really changes, which is a few times per
+  // replay. Everything downstream — the GeoJSON handed to Mapbox, the memoised
+  // chart — then re-renders on those few transitions instead of sixty times a
+  // second.
+  const litKey = useMemo(() => {
+    const ids = eventRows
+      .filter((event) => isEventLive(event, clock))
+      .map((event) => event.event_id);
+    if (activeEvent) ids.push(activeEvent);
+    return [...new Set(ids)].sort().join(",");
+  }, [eventRows, activeEvent, clock]);
+
+  const litEvents = useMemo(
+    () => new Set(litKey === "" ? [] : litKey.split(",")),
+    [litKey],
+  );
+
+  const eventsGeojson = useMemo(
+    () => ({
+      type: "FeatureCollection" as const,
+      features: eventRows.map((event) => ({
+        type: "Feature" as const,
+        geometry: {
+          type: "Point" as const,
+          coordinates: [event.lon, event.lat],
+        },
+        properties: {
+          event_id: event.event_id,
+          kind: event.kind,
+          color: KIND_COLOR[event.kind],
+          // Emphasis is a dimming of the rest, not a hiding: an unhighlighted
+          // Event still happened, and removing it would misreport the flight.
+          faded: props.highlight != null && event.kind !== props.highlight ? 1 : 0,
+          active: litEvents.has(event.event_id) ? 1 : 0,
+        },
+      })),
+    }),
+    [eventRows, props.highlight, litEvents],
+  );
+
+  // Recharts needs a numeric x. Epoch milliseconds keeps the axis linear in
+  // real time, so the ~25 s sampling gaps show as gaps rather than being
+  // evenly spaced by index.
+  const profile = useMemo(
+    () =>
+      path.map((row) => ({
+        t: row.ts * 1000,
+        // null, not 0: baro_altitude is ~8% absent in the Window, and 0 m is a
+        // real altitude. `connectNulls` stays off so these read as gaps.
+        altitude: row.baro_altitude,
+      })),
+    [path],
+  );
+
+  const altitudeAt = useMemo(() => {
+    const known = profile.filter((point) => point.altitude != null);
+    return (epochSeconds: number): number | null => {
+      let nearest: (typeof known)[number] | undefined;
+      let bestGap = Infinity;
+      for (const point of known) {
+        const gap = Math.abs(point.t - epochSeconds * 1000);
+        if (gap < bestGap) {
+          bestGap = gap;
+          nearest = point;
+        }
+      }
+      // 60 s: beyond about two sampling intervals the nearest known altitude
+      // is a guess, and the profile marker falls back to a vertical line that
+      // claims a time but no height.
+      return nearest && bestGap <= 60_000 ? nearest.altitude : null;
+    };
+  }, [profile]);
+
+  /**
+   * The profile, memoised into a stable element so replay does not reconcile
+   * it sixty times a second.
+   *
+   * Recharts redraws several hundred points and every reference marker on each
+   * render. Returning the same element reference lets React skip the whole
+   * subtree, which is why the playback cursor is an overlay positioned from
+   * PLOT_INSET rather than another `ReferenceLine` inside the chart — a cursor
+   * living in here would drag the chart back into the frame loop.
+   */
+  const chart = useMemo(
+    () => (
+      <ChartContainer config={chartConfig} className="h-[160px] w-full">
+        <LineChart data={profile} margin={CHART_MARGIN}>
+          <CartesianGrid vertical={false} strokeDasharray="3 3" />
+          <XAxis
+            dataKey="t"
+            type="number"
+            domain={["dataMin", "dataMax"]}
+            scale="time"
+            tickLine={false}
+            axisLine={false}
+            tickFormatter={(value: number) => formatClock(value / 1000)}
+            fontSize={11}
+          />
+          <YAxis
+            tickLine={false}
+            axisLine={false}
+            // Wide enough for a five-figure altitude with its separator. Too
+            // narrow and recharts clips the label from the left, turning
+            // 25,000 m into a plausible-looking 5,000 m.
+            width={Y_AXIS_WIDTH}
+            fontSize={11}
+            tickFormatter={(value: number) =>
+              `${Math.round(value).toLocaleString()} m`
+            }
+          />
+          <Line
+            dataKey="altitude"
+            type="linear"
+            stroke={PATH_COLOR}
+            strokeWidth={2}
+            // Dots, not just the line. At ~70% null altitudes most known
+            // samples have no non-null neighbour to draw a segment to, and a
+            // line-only profile renders them as nothing at all — a reading the
+            // aircraft did report, shown as absent.
+            dot={{ r: 1.5, fill: PATH_COLOR, stroke: "none" }}
+            isAnimationActive={false}
+            // Gaps stay gaps. Bridging them would draw an altitude the
+            // aircraft never reported.
+            connectNulls={false}
+          />
+          {eventRows.map((event) => {
+            const altitude = event.alt_m ?? altitudeAt(event.started_at);
+            const lit = litEvents.has(event.event_id);
+            const faded = props.highlight != null && event.kind !== props.highlight;
+            const color = KIND_COLOR[event.kind];
+            // No altitude to place it at, so the marker claims only the time it
+            // does know — a full-height line, not a dot parked at zero.
+            return altitude == null ? (
+              <ReferenceLine
+                key={event.event_id}
+                x={event.started_at * 1000}
+                stroke={color}
+                strokeDasharray="2 3"
+                strokeOpacity={faded ? 0.25 : lit ? 1 : 0.6}
+                onMouseEnter={() => setActiveEvent(event.event_id)}
+                onMouseLeave={() => setActiveEvent(null)}
+                onClick={() => setActiveEvent(event.event_id)}
+              />
+            ) : (
+              <ReferenceDot
+                key={event.event_id}
+                x={event.started_at * 1000}
+                y={altitude}
+                r={lit ? 7 : 4}
+                fill={color}
+                fillOpacity={faded ? 0.3 : 0.95}
+                stroke="#0b1220"
+                strokeWidth={1.5}
+                onMouseEnter={() => setActiveEvent(event.event_id)}
+                onMouseLeave={() => setActiveEvent(null)}
+                onClick={() => setActiveEvent(event.event_id)}
+              />
+            );
+          })}
+        </LineChart>
+      </ChartContainer>
+    ),
+    [profile, eventRows, litEvents, props.highlight, altitudeAt],
+  );
+
+  const token = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
+
+  if (!token) {
+    return (
+      <Card>
+        <CardContent className="text-muted-foreground p-4 text-sm">
+          NEXT_PUBLIC_MAPBOX_TOKEN is not set — the map cannot render.
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const bounds = pathBounds(path);
+
+  /**
+   * Scrubbing. Handled on the container rather than an overlay, so the
+   * profile's own event markers keep receiving hover — an overlay wide enough
+   * to click would have swallowed exactly the interaction ticket 07 built.
+   */
+  const scrubTo = (clientX: number, element: HTMLElement) => {
+    const rect = element.getBoundingClientRect();
+    seek(
+      seekTarget({
+        clientX,
+        left: rect.left,
+        width: rect.width,
+        insetLeft: Y_AXIS_WIDTH,
+        insetRight: CHART_MARGIN.right,
+        start,
+        end,
+      }),
+    );
+  };
+
+  const onScrubStart = (event: React.PointerEvent<HTMLDivElement>) => {
+    const element = event.currentTarget;
+    scrubTo(event.clientX, element);
+    // Drag continues on the window, so the pointer may leave the chart without
+    // the scrub sticking mid-gesture.
+    const onMove = (move: PointerEvent) => scrubTo(move.clientX, element);
+    const onUp = () => {
+      globalThis.removeEventListener("pointermove", onMove);
+      globalThis.removeEventListener("pointerup", onUp);
+      endDrag.current = null;
+    };
+    globalThis.addEventListener("pointermove", onMove);
+    globalThis.addEventListener("pointerup", onUp);
+    endDrag.current = onUp;
+  };
+
+  const onScrubKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    // One arrow press is a percent of the flight, which is a useful step at
+    // both forty minutes and five hours; a fixed number of seconds is not.
+    const step = (end - start) / 100;
+    if (event.key === "ArrowRight") seek(clock + step);
+    else if (event.key === "ArrowLeft") seek(clock - step);
+    else if (event.key === "Home") seek(start);
+    else if (event.key === "End") seek(end);
+    else return;
+    event.preventDefault();
+  };
+
+  const onMapHover = (event: MapMouseEvent) => {
+    const id = event.features?.[0]?.properties?.event_id as string | undefined;
+    setActiveEvent(id ?? null);
+  };
+
+  return (
+    <Card className="overflow-hidden">
+      <CardContent className="p-0">
+        <div className="relative h-[380px] w-full">
+          {loading ? (
+            <Skeleton className="absolute inset-0" />
+          ) : error ? (
+            <p className="text-destructive p-4 text-sm">{error}</p>
+          ) : bounds == null ? (
+            // Degrade visibly, not silently: no path is a statement about
+            // coverage, and a blank map would read as a rendering bug.
+            <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-1 p-6 text-center text-sm">
+              <span>No flown path for {props.icao24} in this interval.</span>
+              <span className="text-xs">
+                {notice ?? `${props.from} → ${props.to}`}
+              </span>
+            </div>
+          ) : (
+            <Map
+              mapboxAccessToken={token}
+              initialViewState={{ bounds, fitBoundsOptions: { padding: 48 } }}
+              mapStyle="mapbox://styles/mapbox/dark-v11"
+              interactiveLayerIds={["trajectory-events"]}
+              onMouseMove={onMapHover}
+              onMouseLeave={() => setActiveEvent(null)}
+              style={{ width: "100%", height: "100%" }}
+            >
+              <Source id="trajectory-path-src" type="geojson" data={pathGeojson}>
+                <Layer
+                  id="trajectory-path"
+                  type="line"
+                  layout={{ "line-cap": "round", "line-join": "round" }}
+                  paint={{
+                    "line-color": PATH_COLOR,
+                    "line-width": 2,
+                    "line-opacity": 0.9,
+                  }}
+                />
+              </Source>
+              <Source id="trajectory-events-src" type="geojson" data={eventsGeojson}>
+                <Layer
+                  id="trajectory-events"
+                  type="circle"
+                  paint={{
+                    "circle-color": ["get", "color"],
+                    "circle-radius": [
+                      "case",
+                      ["==", ["get", "active"], 1],
+                      9,
+                      5,
+                    ],
+                    "circle-opacity": [
+                      "case",
+                      ["==", ["get", "faded"], 1],
+                      0.3,
+                      0.95,
+                    ],
+                    "circle-stroke-color": "#0b1220",
+                    "circle-stroke-width": 1.5,
+                  }}
+                />
+              </Source>
+              {/* Declared after the events so the aircraft draws on top of a
+                  marker it is currently passing through. */}
+              <Source id="trajectory-marker-src" type="geojson" data={markerGeojson}>
+                <Layer
+                  id="trajectory-marker"
+                  type="symbol"
+                  // A rotated glyph, not a sprite icon. `dark-v11` has no
+                  // `airport-15` in its sprite — Mapbox dropped the Maki size
+                  // suffix — and a missing icon renders as nothing at all,
+                  // which during replay looks exactly like playback not
+                  // working. Glyphs come from the style's font stack, so this
+                  // cannot silently vanish the same way.
+                  layout={{
+                    "text-field": "▲",
+                    // Bearing comes from the segment, never from the State
+                    // Vector's heading field — that is ~8% null, and an
+                    // aircraft pointing north because a value was missing is a
+                    // claim the data does not support.
+                    "text-rotate": ["get", "bearing"],
+                    "text-rotation-alignment": "map",
+                    "text-allow-overlap": true,
+                    "text-ignore-placement": true,
+                    "text-size": 16,
+                  }}
+                  paint={{
+                    "text-color": "#ffffff",
+                    "text-halo-color": "#0b1220",
+                    "text-halo-width": 1.5,
+                  }}
+                />
+              </Source>
+            </Map>
+          )}
+          {notice && bounds != null ? (
+            <div className="bg-background/80 text-muted-foreground absolute top-2 left-2 max-w-[80%] rounded px-2 py-1 text-xs backdrop-blur">
+              {notice}
+            </div>
+          ) : null}
+          {/* Top-right: Mapbox owns both bottom corners (logo left,
+              attribution right), and a status chip parked over the logo reads
+              as a rendering fault. */}
+          <div className="bg-background/80 text-muted-foreground absolute top-2 right-2 rounded px-2 py-1 text-xs backdrop-blur">
+            {props.icao24} · {path.length.toLocaleString()} vectors ·{" "}
+            {eventRows.length} events
+            {props.title ? ` · ${props.title}` : ""}
+          </div>
+        </div>
+
+        <div className="border-border/60 border-t p-3">
+          {/* Transport. Rendered only when there is a path to replay — a play
+              button over an empty interval promises motion that cannot happen. */}
+          {!loading && path.length > 1 ? (
+            <div className="mb-2 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={toggle}
+                aria-label={playing ? "Pause replay" : "Play replay"}
+                className="bg-secondary hover:bg-secondary/80 text-foreground flex size-7 items-center justify-center rounded-full transition-colors"
+              >
+                {playing ? (
+                  <Pause className="size-3.5" />
+                ) : (
+                  <Play className="size-3.5 translate-x-px" />
+                )}
+              </button>
+
+              <div className="flex items-center gap-1">
+                {PLAYBACK_SPEEDS.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => setSpeed(option as PlaybackSpeed)}
+                    aria-pressed={speed === option}
+                    className={
+                      speed === option
+                        ? "bg-secondary text-foreground rounded px-1.5 py-0.5 font-mono text-[10px]"
+                        : "text-muted-foreground hover:text-foreground rounded px-1.5 py-0.5 font-mono text-[10px] transition-colors"
+                    }
+                  >
+                    {option}×
+                  </button>
+                ))}
+              </div>
+
+              {/* The clock is the replay position, not the wall clock — it is
+                  the one number that says which instant everything on screen
+                  is describing. */}
+              <span className="text-muted-foreground font-mono text-xs tabular-nums">
+                {formatClock(clock)} UTC
+              </span>
+            </div>
+          ) : null}
+
+          {loading ? (
+            <Skeleton className="h-[160px] w-full" />
+          ) : profile.length === 0 ? null : (
+            <div
+              className="relative cursor-pointer"
+              role="slider"
+              tabIndex={0}
+              aria-label="Replay position"
+              aria-valuemin={start}
+              aria-valuemax={end}
+              aria-valuenow={clock}
+              aria-valuetext={`${formatClock(clock)} UTC`}
+              onPointerDown={onScrubStart}
+              onKeyDown={onScrubKey}
+            >
+              {chart}
+              {/* The playback cursor. Positioned from the same geometry the
+                  chart uses, so it cannot drift from the altitude beneath it. */}
+              <div
+                className="pointer-events-none absolute w-px bg-white/70"
+                style={{
+                  left: `calc(${Y_AXIS_WIDTH}px + ${progressFraction(clock, start, end)} * (100% - ${Y_AXIS_WIDTH + CHART_MARGIN.right}px))`,
+                  top: CHART_MARGIN.top,
+                  bottom: X_AXIS_HEIGHT,
+                }}
+              />
+            </div>
+          )}
+
+          <div className="text-muted-foreground mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            {eventsError ? (
+              <span className="text-destructive">
+                Events unavailable: {eventsError}
+              </span>
+            ) : eventRows.length === 0 ? (
+              <span>No detected events on this path.</span>
+            ) : (
+              eventRows.map((event) => (
+                <button
+                  key={event.event_id}
+                  type="button"
+                  onMouseEnter={() => setActiveEvent(event.event_id)}
+                  onMouseLeave={() => setActiveEvent(null)}
+                  onFocus={() => setActiveEvent(event.event_id)}
+                  onBlur={() => setActiveEvent(null)}
+                  className={
+                    event.event_id === activeEvent
+                      ? "text-foreground flex items-center gap-1.5"
+                      : "flex items-center gap-1.5"
+                  }
+                >
+                  <span
+                    className="inline-block size-2 rounded-full"
+                    style={{ backgroundColor: KIND_COLOR[event.kind] }}
+                  />
+                  {KIND_LABEL[event.kind]} {formatClock(event.started_at)} ·{" "}
+                  {/* A magnitude is uninterpretable without its unit. */}
+                  {event.magnitude.toFixed(1)} {KIND_UNIT[event.kind]}
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

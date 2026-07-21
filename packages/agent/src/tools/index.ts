@@ -1,3 +1,6 @@
+import { explainAnomaly } from "./explain-anomaly";
+import { findAnomalies } from "./find-anomalies";
+import { getFlightTimeline } from "./get-flight-timeline";
 import { summarizeAirspace } from "./summarize-airspace";
 import { summarizeRoutes } from "./summarize-routes";
 
@@ -9,10 +12,26 @@ import { summarizeRoutes } from "./summarize-routes";
  * things share a word and nothing else: these run in the Trigger.dev task and
  * return small aggregates to the model; those run in the browser and return
  * datasets the model never sees.
+ *
+ * The anomaly three are meant to be called in sequence, and there is no planner
+ * deciding that (spec §7) — the descriptions carry the ordering. `findAnomalies`
+ * ranks and yields event ids, `getFlightTimeline` widens to everything one
+ * aircraft did, `explainAnomaly` produces the numbers behind a single claim.
+ * None of them returns state vectors: the flown path reaches the screen through
+ * the `Trajectory` component's own fetch, never through the context.
  */
 export const tools = {
   summarizeAirspace,
   summarizeRoutes,
+  findAnomalies,
+  getFlightTimeline,
+  explainAnomaly,
 };
 
-export { summarizeAirspace, summarizeRoutes };
+export {
+  summarizeAirspace,
+  summarizeRoutes,
+  findAnomalies,
+  getFlightTimeline,
+  explainAnomaly,
+};

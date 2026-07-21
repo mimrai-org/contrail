@@ -32,6 +32,22 @@ export {
   type FlightEventRow,
 } from "./queries/flight-events";
 export {
+  queryFlightEvents,
+  type FlightEventsParams,
+} from "./queries/flight-events-read";
+export {
+  queryAnomalyRanking,
+  type AnomalyRanking,
+  type AnomalyRankingParams,
+  type RankedEvent,
+} from "./queries/anomaly-ranking";
+export {
+  formatScanBadge,
+  readScanStats,
+  type ScanStats,
+} from "./scan-stats";
+export { describeRegistrationBlock } from "./icao24-blocks";
+export {
   detect,
   DETECTOR_SQL,
   orbitDetectorSql,

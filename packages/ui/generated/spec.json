@@ -12,6 +12,10 @@
       "signature": "StatStrip(stats: {label: string, value: string, hint?: string}[])",
       "description": "A row of headline numbers (KPIs). Values must be pre-formatted strings — round numbers and add units or thousands separators yourself. Use for scale and severity summaries, two to four stats at a time."
     },
+    "ScanBadge": {
+      "signature": "ScanBadge(text: string)",
+      "description": "Provenance line for a ranked answer: how much data the ranking query actually scanned, how long it took, and on what engine. Copy the `scanBadge` string from the tool result verbatim — never assemble, round or re-word it. Include one whenever you present a ranking or a percentile."
+    },
     "Table": {
       "signature": "Table(title: string, source: \"live-planes\" | \"top-routes\", limit: number, columns?: string[])",
       "description": "Detail rows backing an answer. You name a source and a row limit; the rows are fetched for you — never type row data yourself. Use when the user wants to see the underlying records."
@@ -23,6 +27,10 @@
     "Routemap": {
       "signature": "Routemap(title: string, limit?: number)",
       "description": "The historical route network (2019-01 to 2021-06) drawn as origin-to-destination arcs, weighted by how many flights each carries. Use for questions about which routes exist or which are busiest — not for live traffic."
+    },
+    "Trajectory": {
+      "signature": "Trajectory(title: string, icao24: string, from: string, to: string, highlight?: \"orbit\" | \"vertical_rate\" | \"sharp_turn\")",
+      "description": "One aircraft's flown path over an interval, drawn on a map with an altitude-against-time profile beneath it, and the detected events (orbits, sustained climbs or descents, sharp turns) marked on both. Use when the question is about what a single aircraft did — not for traffic over a region, which is Livemap."
     }
   },
   "schema": {
@@ -38,6 +46,9 @@
       "StatStrip": {
         "$ref": "#/$defs/StatStrip"
       },
+      "ScanBadge": {
+        "$ref": "#/$defs/ScanBadge"
+      },
       "Table": {
         "$ref": "#/$defs/Table"
       },
@@ -46,15 +57,20 @@
       },
       "Routemap": {
         "$ref": "#/$defs/Routemap"
+      },
+      "Trajectory": {
+        "$ref": "#/$defs/Trajectory"
       }
     },
     "required": [
       "Stack",
       "TextContent",
       "StatStrip",
+      "ScanBadge",
       "Table",
       "Livemap",
-      "Routemap"
+      "Routemap",
+      "Trajectory"
     ],
     "additionalProperties": false,
     "$defs": {
@@ -153,6 +169,19 @@
         ],
         "additionalProperties": false,
         "description": "A row of headline numbers (KPIs). Values must be pre-formatted strings — round numbers and add units or thousands separators yourself. Use for scale and severity summaries, two to four stats at a time."
+      },
+      "ScanBadge": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false,
+        "description": "Provenance line for a ranked answer: how much data the ranking query actually scanned, how long it took, and on what engine. Copy the `scanBadge` string from the tool result verbatim — never assemble, round or re-word it. Include one whenever you present a ranking or a percentile."
       },
       "Table": {
         "type": "object",
@@ -288,6 +317,46 @@
         ],
         "additionalProperties": false,
         "description": "The historical route network (2019-01 to 2021-06) drawn as origin-to-destination arcs, weighted by how many flights each carries. Use for questions about which routes exist or which are busiest — not for live traffic."
+      },
+      "Trajectory": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "icao24": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "highlight": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "orbit",
+                  "vertical_rate",
+                  "sharp_turn"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "icao24",
+          "from",
+          "to"
+        ],
+        "additionalProperties": false,
+        "description": "One aircraft's flown path over an interval, drawn on a map with an altitude-against-time profile beneath it, and the detected events (orbits, sustained climbs or descents, sharp turns) marked on both. Use when the question is about what a single aircraft did — not for traffic over a region, which is Livemap."
       }
     }
   },

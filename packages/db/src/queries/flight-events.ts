@@ -25,6 +25,13 @@ export type EventKind = (typeof EVENT_KINDS)[number];
  * ranking happens within a kind and the agent picks the kind. Surfacing a
  * magnitude in the UI without its unit would be a number with no meaning, so
  * this map exists to be rendered, not just read.
+ *
+ * Ticket 10 tried to add one and backed it out. Dividing by each kind's median
+ * cancels the unit but not the incommensurability: magnitudes are censored at
+ * each detector's own threshold, so the normalisers that look principled
+ * (ratio-to-median, robust z) crown different winners. `queryAnomalyRanking`
+ * carries the reasoning, and returns the top Events *per kind* rather than one
+ * merged list.
  */
 export const MAGNITUDE_UNITS: Record<EventKind, string> = {
   orbit: "degrees of turn per minute",

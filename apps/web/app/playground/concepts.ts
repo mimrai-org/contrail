@@ -15,4 +15,11 @@ export const CONCEPTS: PlaygroundConcept[] = [
       "Stacked-panel flight detail: route, schedule, progress arc and aircraft data.",
     artifact: "Plane detail / Livemap selection",
   },
+  {
+    slug: "trajectory",
+    title: "Trajectory",
+    description:
+      "One aircraft's flown path, its altitude profile, and the detected events marked on both.",
+    artifact: "Trajectory (static layer)",
+  },
 ];

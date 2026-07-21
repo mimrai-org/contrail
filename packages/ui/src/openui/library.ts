@@ -4,9 +4,14 @@ import { z } from "zod";
 import { DataTable } from "@repo/ui/openui/components/data-table";
 import { Livemap } from "@repo/ui/openui/components/livemap";
 import { Routemap } from "@repo/ui/openui/components/routemap";
+import { ScanBadge } from "@repo/ui/openui/components/scan-badge";
 import { Stack } from "@repo/ui/openui/components/stack";
 import { StatStrip } from "@repo/ui/openui/components/stat-strip";
 import { TextContent } from "@repo/ui/openui/components/text-content";
+import {
+  Trajectory,
+  TRAJECTORY_EVENT_KINDS,
+} from "@repo/ui/openui/components/trajectory";
 import { TABLE_SOURCE_NAMES } from "@repo/ui/openui/sources";
 
 /**
@@ -19,8 +24,12 @@ import { TABLE_SOURCE_NAMES } from "@repo/ui/openui/sources";
  * limit) and resolves them client-side. A 5,000-plane Livemap costs the model
  * about fifteen tokens.
  *
- * The only exception is StatStrip, whose values genuinely are a handful of
- * numbers the agent has already reasoned about.
+ * Two components carry their data as props, for opposite reasons. StatStrip's
+ * values genuinely are a handful of numbers the agent has already reasoned
+ * about. ScanBadge's string must arrive *unaltered* from the query that
+ * produced it — re-fetching it client-side would let it describe a different
+ * query than the answer it sits under, which is the one thing a provenance
+ * badge cannot do.
  */
 
 const sourceEnum = z
@@ -70,6 +79,20 @@ export const statStrip = defineComponent({
       .describe("The stats to display, in order"),
   }),
   component: StatStrip,
+});
+
+export const scanBadge = defineComponent({
+  name: "ScanBadge",
+  description:
+    "Provenance line for a ranked answer: how much data the ranking query actually scanned, how long it took, and on what engine. Copy the `scanBadge` string from the tool result verbatim — never assemble, round or re-word it. Include one whenever you present a ranking or a percentile.",
+  props: z.object({
+    text: z
+      .string()
+      .describe(
+        "The `scanBadge` field from the tool result, exactly as returned, e.g. '6.4M positions scanned · 111 ms · ClickHouse'.",
+      ),
+  }),
+  component: ScanBadge,
 });
 
 export const table = defineComponent({
@@ -150,9 +173,47 @@ export const routemap = defineComponent({
   component: Routemap,
 });
 
+export const trajectory = defineComponent({
+  name: "Trajectory",
+  description:
+    "One aircraft's flown path over an interval, drawn on a map with an altitude-against-time profile beneath it, and the detected events (orbits, sustained climbs or descents, sharp turns) marked on both. Use when the question is about what a single aircraft did — not for traffic over a region, which is Livemap.",
+  props: z.object({
+    title: z.string().describe("Short caption, e.g. 'N802E over the Gulf'"),
+    icao24: z
+      .string()
+      .describe(
+        "The aircraft's 24-bit transponder address as 6 hex characters, e.g. 'aae9af'. Not a callsign.",
+      ),
+    from: z
+      .string()
+      .describe(
+        "Start of the interval as an ISO 8601 UTC timestamp, e.g. '2026-07-20T13:00:00Z'. Required — a path has no default interval.",
+      ),
+    to: z
+      .string()
+      .describe("End of the interval as an ISO 8601 UTC timestamp. Required."),
+    highlight: z
+      .enum(TRAJECTORY_EVENT_KINDS)
+      .nullish()
+      .describe(
+        "Event kind to emphasise; the others stay drawn but recede. Omit to weight them equally.",
+      ),
+  }),
+  component: Trajectory,
+});
+
 // No `root` is declared: the top-level statement may be any component, so a
 // single-component answer is just `root = Livemap(...)` with no wrapper.
 export const contrailLibrary = createLibrary({
   id: "contrail",
-  components: [stack, textContent, statStrip, table, livemap, routemap],
+  components: [
+    stack,
+    textContent,
+    statStrip,
+    scanBadge,
+    table,
+    livemap,
+    routemap,
+    trajectory,
+  ],
 });

@@ -41,6 +41,18 @@ export const contrailAgent = chat.agent({
     // and the telemetry that links model spans to this prompt.
     const resolved = await systemPrompt.resolve({
       componentReference: componentReference(),
+      // The model has no clock, and the analyst's whole job is anchored to
+      // dates: without this it cannot resolve "yesterday afternoon" and refuses
+      // questions the Window can actually answer.
+      //
+      // Fixed at chat start rather than per turn, deliberately. The system
+      // prompt is the highest-value prompt-caching target and only pays off
+      // while it is byte-identical across turns, so a timestamp that ticked
+      // every turn would invalidate the cache for a precision nothing needs —
+      // resolving "yesterday" does not care about elapsed minutes. The edge is
+      // a chat held open across midnight UTC, which the 300 s idle timeout
+      // already makes unreachable.
+      now: new Date().toISOString(),
     });
     chat.prompt.set(resolved);
   },

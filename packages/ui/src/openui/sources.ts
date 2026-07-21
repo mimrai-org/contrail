@@ -8,6 +8,10 @@
 export const QUERY_SOURCES = {
   "live-planes": "/api/live-planes",
   "top-routes": "/api/top-routes",
+  "route-months": "/api/route-months",
+  "flights-timeline": "/api/flights-timeline",
+  "airline-months": "/api/airline-months",
+  "dead-routes": "/api/dead-routes",
   trajectory: "/api/trajectory",
   "flight-events": "/api/flight-events",
 } as const;
@@ -24,11 +28,19 @@ export type QuerySource = keyof typeof QUERY_SOURCES;
  * not be handed that affordance. `/api/flight-events` is the same shape and is
  * excluded for the same reason.
  *
- * `Trajectory` reaches its endpoint directly, the same way `Livemap` does.
+ * `Trajectory` reaches its endpoint directly, the same way `Livemap` does —
+ * as do `route-months` and `airline-months`, whose rows carry dense series
+ * arrays that only their own components can render.
+ *
  * Typed as a non-empty tuple of literals rather than string[], so z.enum()
  * downstream produces the literal union and the `source` prop stays narrow all
  * the way into the generated spec.
  */
-export const TABLE_SOURCE_NAMES = ["live-planes", "top-routes"] as const;
+export const TABLE_SOURCE_NAMES = [
+  "live-planes",
+  "top-routes",
+  "dead-routes",
+  "flights-timeline",
+] as const;
 
 export type TableSource = (typeof TABLE_SOURCE_NAMES)[number];

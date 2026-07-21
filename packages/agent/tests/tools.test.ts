@@ -143,7 +143,9 @@ describe("tool surface", () => {
       "explainAnomaly",
       "findAnomalies",
       "getFlightTimeline",
+      "summarizeAirlines",
       "summarizeAirspace",
+      "summarizeCovidImpact",
       "summarizeRoutes",
     ]);
   });

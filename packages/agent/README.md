@@ -28,6 +28,22 @@ model reasons over — counts, percentiles, a named top-5. The rows that actuall
 get drawn are fetched by the components themselves from `apps/web/app/api/*`.
 The model never sees a coordinate.
 
+## The tools
+
+- `summarizeAirspace` — what is aloft right now (live State Vectors).
+- `summarizeRoutes` — the historical route network: totals and the busiest few.
+- `summarizeCovidImpact` — the COVID collapse: monthly totals, the busiest
+  pre-COVID day, the quietest day of 2020, the deepest year-over-year drop,
+  the recovery level, and how many routes vanished. Scopes "quietest day" to
+  2020 on purpose: the global minimum (2019-09-22) is an ingestion gap in the
+  source data, not a real quiet day.
+- `summarizeAirlines` — per-airline COVID drop and recovery, where an airline
+  is a three-letter callsign prefix (SWA, DAL, RYR…). The prompt tells the
+  model this covers ~73% of flights; general aviation carries no airline.
+
+All backed by derived tables in `@repo/db` (see ADR-0007) — none of them scans
+`flights` at call time.
+
 That means `@repo/db` has two consumers: these tools (small, for reasoning) and
 the web read API (large, for rendering). All SQL stays in `@repo/db`.
 

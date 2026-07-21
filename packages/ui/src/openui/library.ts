@@ -1,7 +1,9 @@
 import { createLibrary, defineComponent } from "@openuidev/react-lang";
 import { z } from "zod";
 
+import { AirlineTrends } from "@repo/ui/openui/components/airline-trends";
 import { DataTable } from "@repo/ui/openui/components/data-table";
+import { FlightSwarm } from "@repo/ui/openui/components/flight-swarm";
 import { Livemap } from "@repo/ui/openui/components/livemap";
 import { Routemap } from "@repo/ui/openui/components/routemap";
 import { ScanBadge } from "@repo/ui/openui/components/scan-badge";
@@ -12,6 +14,7 @@ import {
   Trajectory,
   TRAJECTORY_EVENT_KINDS,
 } from "@repo/ui/openui/components/trajectory";
+import { TrendChart } from "@repo/ui/openui/components/trend-chart";
 import { TABLE_SOURCE_NAMES } from "@repo/ui/openui/sources";
 
 /**
@@ -159,14 +162,27 @@ export const livemap = defineComponent({
 export const routemap = defineComponent({
   name: "Routemap",
   description:
-    "The historical route network (2019-01 to 2021-06) drawn as origin-to-destination arcs, weighted by how many flights each carries. Use for questions about which routes exist or which are busiest — not for live traffic.",
+    "The historical route network (2019-01 to 2021-06) drawn as origin-to-destination arcs, weighted by how many flights each carries. Use for questions about which routes exist or which are busiest — not for live traffic. Set timeline for an animated month-by-month slider (THE way to show COVID reshaping the network), or month for a single month's snapshot; two month snapshots in a Stack make a before/after comparison.",
   props: z.object({
     title: z.string().describe("Short caption, e.g. 'Busiest US corridors'"),
+    timeline: z
+      .boolean()
+      .nullish()
+      .describe(
+        "Show a month slider with autoplay, animating the network from 2019-01 to 2021-06.",
+      ),
+    month: z
+      .string()
+      .regex(/^\d{4}-\d{2}$/)
+      .nullish()
+      .describe(
+        "Snapshot a single month, 'YYYY-MM' between 2019-01 and 2021-06. With timeline, sets the starting month.",
+      ),
     limit: z
       .number()
       .int()
       .min(1)
-      .max(1000)
+      .max(500)
       .nullish()
       .describe("How many of the busiest routes to draw. Defaults to 300."),
   }),
@@ -202,6 +218,96 @@ export const trajectory = defineComponent({
   component: Trajectory,
 });
 
+export const trendChart = defineComponent({
+  name: "TrendChart",
+  description:
+    "Flight volume over time (2019-01 to 2021-06) as an area chart — the COVID collapse curve. The points come from a pre-aggregated timeline; you never type them. Use for any question about how traffic changed over time.",
+  props: z.object({
+    title: z.string().describe("Short caption, e.g. 'Daily flights through the pandemic'"),
+    granularity: z
+      .enum(["day", "month"])
+      .nullish()
+      .describe(
+        "day (default) shows the raw collapse cliff; month smooths it to the trend.",
+      ),
+    markers: z
+      .array(
+        z.object({
+          date: z
+            .string()
+            .describe("'YYYY-MM-DD', must lie within 2019-01 to 2021-06"),
+          label: z.string().describe("Short label, e.g. 'US travel ban'"),
+        }),
+      )
+      .max(4)
+      .nullish()
+      .describe(
+        "Vertical event markers. Only well-known dated events you are certain of — never invent or guess dates.",
+      ),
+  }),
+  component: TrendChart,
+});
+
+export const flightSwarm = defineComponent({
+  name: "FlightSwarm",
+  description:
+    "A real day of traffic replayed as moving dots — every flight travels origin→destination on a shared clock, so thousands of dots draining to hundreds IS the COVID collapse. One date for a single day; two dates side by side for a before/after (match weekdays, e.g. 2019-04-03 vs 2020-04-01, both Wednesdays). The most dramatic COVID visual; positions are interpolated between airports, not radar tracks. You set the opening state only — the reader can change days, region, projection and speed on the component itself.",
+  props: z.object({
+    title: z.string().describe("Short caption, e.g. 'The sky, one year apart'"),
+    dates: z
+      .array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/))
+      .min(1)
+      .max(2)
+      .describe(
+        "One or two days as 'YYYY-MM-DD', within 2019-01-01 to 2021-06-30. Two days render side by side on one clock.",
+      ),
+    bbox: z
+      .array(z.number())
+      .length(4)
+      .nullish()
+      .describe(
+        "Region as [latMin, latMax, lonMin, lonMax] in degrees. Omit for the whole world. Europe [34, 62, -12, 32] shows the sharpest collapse.",
+      ),
+    durationSec: z
+      .number()
+      .int()
+      .min(15)
+      .max(120)
+      .nullish()
+      .describe("Wall-clock seconds one simulated day takes. Defaults to 45."),
+    globe: z
+      .boolean()
+      .nullish()
+      .describe(
+        "Render on the 3D globe instead of the flat map. Best for worldwide views.",
+      ),
+  }),
+  component: FlightSwarm,
+});
+
+export const airlineTrends = defineComponent({
+  name: "AirlineTrends",
+  description:
+    "Monthly flight volume for the busiest airlines (three-letter callsign prefixes like SWA, DAL, RYR), one line per airline. Set indexed to normalise each airline to its 2019 average (100 = pre-COVID level) — the view that answers who weathered COVID best.",
+  props: z.object({
+    title: z.string().describe("Short caption, e.g. 'How the majors weathered COVID'"),
+    top: z
+      .number()
+      .int()
+      .min(1)
+      .max(8)
+      .nullish()
+      .describe("How many airlines to draw. Defaults to 5; more than 8 is unreadable."),
+    indexed: z
+      .boolean()
+      .nullish()
+      .describe(
+        "Plot each airline as a percent of its own 2019 monthly average instead of raw counts.",
+      ),
+  }),
+  component: AirlineTrends,
+});
+
 // No `root` is declared: the top-level statement may be any component, so a
 // single-component answer is just `root = Livemap(...)` with no wrapper.
 export const contrailLibrary = createLibrary({
@@ -215,5 +321,8 @@ export const contrailLibrary = createLibrary({
     livemap,
     routemap,
     trajectory,
+    trendChart,
+    airlineTrends,
+    flightSwarm,
   ],
 });

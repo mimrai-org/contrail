@@ -1,7 +1,9 @@
 import { explainAnomaly } from "./explain-anomaly";
 import { findAnomalies } from "./find-anomalies";
 import { getFlightTimeline } from "./get-flight-timeline";
+import { summarizeAirlines } from "./summarize-airlines";
 import { summarizeAirspace } from "./summarize-airspace";
+import { summarizeCovidImpact } from "./summarize-covid-impact";
 import { summarizeRoutes } from "./summarize-routes";
 
 /**
@@ -23,13 +25,17 @@ import { summarizeRoutes } from "./summarize-routes";
 export const tools = {
   summarizeAirspace,
   summarizeRoutes,
+  summarizeCovidImpact,
+  summarizeAirlines,
   findAnomalies,
   getFlightTimeline,
   explainAnomaly,
 };
 
 export {
+  summarizeAirlines,
   summarizeAirspace,
+  summarizeCovidImpact,
   summarizeRoutes,
   findAnomalies,
   getFlightTimeline,

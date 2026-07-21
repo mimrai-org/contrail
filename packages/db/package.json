@@ -10,6 +10,8 @@
     "migrate": "bun run scripts/migrate.ts",
     "seed:flights": "bun run scripts/seed-flights.ts",
     "build:route-stats": "bun run scripts/build-route-stats.ts",
+    "build:monthly-stats": "bun run scripts/build-monthly-stats.ts",
+    "build:flight-tracks": "bun run scripts/build-flight-tracks.ts",
     "smoke": "bun run scripts/smoke.ts",
     "test": "bun test",
     "lint": "eslint . --max-warnings 0",

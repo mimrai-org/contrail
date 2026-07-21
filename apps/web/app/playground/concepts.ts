@@ -22,4 +22,11 @@ export const CONCEPTS: PlaygroundConcept[] = [
       "One aircraft's flown path, its altitude profile, and the detected events marked on both.",
     artifact: "Trajectory (static layer)",
   },
+  {
+    slug: "swarm",
+    title: "Flight swarm",
+    description:
+      "Every flight of a real day as a moving dot — two days on one clock, April 2019 vs April 2020.",
+    artifact: "FlightSwarm / COVID replay",
+  },
 ];

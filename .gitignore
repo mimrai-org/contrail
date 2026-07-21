@@ -41,5 +41,4 @@ yarn-error.log*
 *.pem
 
 .scratch
-docs
 Handbook.md

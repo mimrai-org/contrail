@@ -7,7 +7,13 @@ import Map from "react-map-gl/mapbox";
 import type { MapRef } from "react-map-gl/mapbox";
 
 import { Button } from "@repo/ui/components/button";
+import { Calendar } from "@repo/ui/components/calendar";
 import { Card, CardContent } from "@repo/ui/components/card";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@repo/ui/components/popover";
 import { Skeleton } from "@repo/ui/components/skeleton";
 import { useQuery } from "@repo/ui/openui/use-query";
 
@@ -73,6 +79,16 @@ function clampDate(value: string): string {
   if (value < MIN_DATE) return MIN_DATE;
   if (value > MAX_DATE) return MAX_DATE;
   return value;
+}
+
+/** "YYYY-MM-DD" ↔ local Date, immune to timezone off-by-one. */
+function toLocalDate(iso: string): Date {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y ?? 2019, (m ?? 1) - 1, d ?? 1);
+}
+
+function toIsoDate(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 /**
@@ -478,7 +494,7 @@ function SwarmPanel({
   const mapRef = useRef<MapRef | null>(null);
   const counterRef = useRef<HTMLSpanElement | null>(null);
   const timeRef = useRef<HTMLSpanElement | null>(null);
-  const dateInputRef = useRef<HTMLInputElement | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
   const sizeRef = useRef({ w: 0, h: 0 });
   const movingRef = useRef(false);
@@ -730,40 +746,37 @@ function SwarmPanel({
   return (
     <div className="bg-background">
       <div className="flex items-baseline justify-between gap-2 border-b px-3 py-2">
-        <span className="relative flex items-baseline gap-2">
-          {/* The date itself is the picker trigger: click the label, get the
-              native calendar via the visually-hidden input underneath. */}
-          <button
-            type="button"
+        {/* The date itself is the picker trigger: the shadcn calendar opens
+            anchored to it, themed and clamped to the dataset window. */}
+        <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+          <PopoverTrigger
             title="Change day"
-            onClick={() => {
-              const input = dateInputRef.current;
-              if (!input) return;
-              try {
-                input.showPicker();
-              } catch {
-                input.click();
-              }
-            }}
             className="hover:text-sky-300 cursor-pointer font-mono text-xs transition-colors sm:text-sm"
           >
             {formatDay(date)}{" "}
             <span aria-hidden className="text-muted-foreground">
               ▾
             </span>
-          </button>
-          <input
-            ref={dateInputRef}
-            type="date"
-            value={date}
-            min={MIN_DATE}
-            max={MAX_DATE}
-            aria-label="Change day"
-            tabIndex={-1}
-            onChange={(event) => onDateChange(event.target.value)}
-            className="pointer-events-none absolute bottom-0 left-0 h-px w-px opacity-0"
-          />
-        </span>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-auto p-0">
+            <Calendar
+              mode="single"
+              selected={toLocalDate(date)}
+              defaultMonth={toLocalDate(date)}
+              startMonth={toLocalDate(MIN_DATE)}
+              endMonth={toLocalDate(MAX_DATE)}
+              disabled={[
+                { before: toLocalDate(MIN_DATE) },
+                { after: toLocalDate(MAX_DATE) },
+              ]}
+              onSelect={(selected) => {
+                if (!selected) return;
+                onDateChange(toIsoDate(selected));
+                setPickerOpen(false);
+              }}
+            />
+          </PopoverContent>
+        </Popover>
         <span className="flex items-baseline gap-3">
           <span className="text-muted-foreground font-mono text-[10px] tabular-nums">
             {tracks ? `${tracks.length.toLocaleString("en-US")} flights` : ""}

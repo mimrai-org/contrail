@@ -17,7 +17,7 @@ const bodySchema = z.object({
       lonMax: z.number().min(-180).max(180),
     })
     .nullish(),
-  sinceSeconds: z.number().int().min(45).max(3600).default(90),
+  sinceSeconds: z.number().int().min(60).max(3600).default(120),
   limit: z.number().int().min(1).max(100).optional(),
 });
 

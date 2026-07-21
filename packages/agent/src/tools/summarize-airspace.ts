@@ -27,10 +27,10 @@ export const summarizeAirspace = tool({
     sinceSeconds: z
       .number()
       .int()
-      .min(45)
+      .min(60)
       .max(3600)
-      .default(90)
-      .describe("Lookback window. 90 s guarantees at least one ingestion poll."),
+      .default(120)
+      .describe("Lookback window. 120 s guarantees at least one ingestion poll."),
   }),
   execute: async ({ bbox, sinceSeconds }) => {
     const summary = await querySummarizeAirspace({

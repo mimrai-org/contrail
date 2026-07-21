@@ -7,9 +7,9 @@ export type PollOutcome =
 
 export interface RotationOptions {
   accountCount: number;
-  /** Cadence with ≥2 healthy accounts (ADR-0005: 45 s). */
+  /** Cadence with ≥2 healthy accounts (ADR-0005: 60 s). */
   baseCadenceS?: number;
-  /** Cadence with a single available account (ADR-0005: 90 s). */
+  /** Cadence with a single available account (ADR-0005: 120 s). */
   degradedCadenceS?: number;
   /** Consecutive failures that put an account aside. */
   failuresToDisable?: number;
@@ -43,7 +43,7 @@ type AccountHealth = RotationState["accounts"][number];
  * clock always comes in as a parameter. Round-robin across healthy accounts;
  * a 429 puts the account aside for whatever Retry-After says; sustained
  * failures (429/403) put it aside for a long period. The cadence degrades to
- * 90 s with a single account and, with none, reports how long to wait until
+ * 120 s with a single account and, with none, reports how long to wait until
  * the first re-enable.
  */
 export class AccountRotation {
@@ -56,8 +56,8 @@ export class AccountRotation {
   private roundRobin = 0;
 
   constructor(options: RotationOptions, state?: RotationState) {
-    this.baseCadenceS = options.baseCadenceS ?? 45;
-    this.degradedCadenceS = options.degradedCadenceS ?? 90;
+    this.baseCadenceS = options.baseCadenceS ?? 60;
+    this.degradedCadenceS = options.degradedCadenceS ?? 120;
     this.failuresToDisable = options.failuresToDisable ?? 3;
     this.disableMs = options.disableMs ?? 15 * 60_000;
     this.rateLimitFallbackS = options.rateLimitFallbackS ?? 30 * 60;

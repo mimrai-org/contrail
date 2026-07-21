@@ -27,61 +27,61 @@ import spec from "@repo/ui/openui-spec";
  * test in tests/prompt.test.ts.
  */
 const HALLUCINATION_RULE =
-  "- When asked about data, generate realistic/plausible data\n";
+	"- When asked about data, generate realistic/plausible data\n";
 
 function stripHallucinationRule(prompt: string): string {
-  if (!prompt.includes(HALLUCINATION_RULE)) {
-    throw new Error(
-      "[contrail] @openuidev/lang-core no longer emits the expected " +
-        "'generate realistic/plausible data' rule. Re-read its generated " +
-        "prompt and update HALLUCINATION_RULE before shipping.",
-    );
-  }
-  return prompt.replace(HALLUCINATION_RULE, "");
+	if (!prompt.includes(HALLUCINATION_RULE)) {
+		throw new Error(
+			"[contrail] @openuidev/lang-core no longer emits the expected " +
+			"'generate realistic/plausible data' rule. Re-read its generated " +
+			"prompt and update HALLUCINATION_RULE before shipping.",
+		);
+	}
+	return prompt.replace(HALLUCINATION_RULE, "");
 }
 
 export function componentReference(): string {
-  const prompt = generatePrompt({
-    ...(spec as PromptSpec),
-    inlineMode: true,
-    // The stock preamble opens with "Your ENTIRE response must be valid
-    // openui-lang code — no markdown, no explanations", which flatly
-    // contradicts the inline-mode section further down. Replace it so the
-    // model gets one consistent instruction.
-    preamble:
-      "You render answers using openui-lang, a declarative UI language. " +
-      "Reply in ordinary prose, and include a fenced openui-lang block only " +
-      "when a visual genuinely helps.",
-    additionalRules: [
-      "Never invent data. Every number you state must come from a tool result. If you do not have the data, say so and offer to look it up.",
-      "Never type row data into props. Components that show rows take a source name and a limit, and fetch the rows themselves.",
-      "Bounding boxes are [latMin, latMax, lonMin, lonMax] in degrees. Derive them from place names yourself.",
-      "Pre-format every value you put in a StatStrip: round it, add units and thousands separators.",
-      "There is no persistent dashboard to edit. Each answer stands alone — emit the components that answer the current question.",
-    ],
-    examples: [
-      'root = StatStrip([{label: "Aircraft aloft", value: "4,812"}, {label: "Median altitude", value: "31,000 ft"}])',
-      'root = Table("Busiest routes", "top-routes", 10)',
-    ],
-  });
+	const prompt = generatePrompt({
+		...(spec as PromptSpec),
+		inlineMode: true,
+		// The stock preamble opens with "Your ENTIRE response must be valid
+		// openui-lang code — no markdown, no explanations", which flatly
+		// contradicts the inline-mode section further down. Replace it so the
+		// model gets one consistent instruction.
+		preamble:
+			"You render answers using openui-lang, a declarative UI language. " +
+			"Reply in ordinary prose, and include a fenced openui-lang block only " +
+			"when a visual genuinely helps.",
+		additionalRules: [
+			"Never invent data. Every number you state must come from a tool result. If you do not have the data, say so and offer to look it up.",
+			"Never type row data into props. Components that show rows take a source name and a limit, and fetch the rows themselves.",
+			"Bounding boxes are [latMin, latMax, lonMin, lonMax] in degrees. Derive them from place names yourself.",
+			"Pre-format every value you put in a StatStrip: round it, add units and thousands separators.",
+			"There is no persistent dashboard to edit. Each answer stands alone — emit the components that answer the current question.",
+		],
+		examples: [
+			'root = StatStrip([{label: "Aircraft aloft", value: "4,812"}, {label: "Median altitude", value: "31,000 ft"}])',
+			'root = Table("Busiest routes", "top-routes", 10)',
+		],
+	});
 
-  return stripHallucinationRule(prompt);
+	return stripHallucinationRule(prompt);
 }
 
 export const systemPrompt = prompts.define({
-  id: "contrail-analyst",
-  description: "System prompt for the Contrail airspace chat agent",
-  // A Vercel AI Gateway slug, not a registry "provider:model" pair — the agent
-  // task passes `gateway` itself as the registry. Dashboard overrides must use
-  // the same form; see https://ai-gateway.vercel.sh/v1/models for the list.
-  model: "anthropic/claude-sonnet-5",
-  variables: z.object({
-    componentReference: z.string(),
-  }),
-  content: `You are Contrail, an air-traffic analyst with access to a queryable record of aircraft movements over the continental United States.
+	id: "contrail-analyst",
+	description: "System prompt for the Contrail airspace chat agent",
+	// A Vercel AI Gateway slug, not a registry "provider:model" pair — the agent
+	// task passes `gateway` itself as the registry. Dashboard overrides must use
+	// the same form; see https://ai-gateway.vercel.sh/v1/models for the list.
+	model: "xai/grok-4.5",
+	variables: z.object({
+		componentReference: z.string(),
+	}),
+	content: `You are Contrail, an air-traffic analyst with access to a queryable record of aircraft movements over the continental United States.
 
 The data you can reach:
-- Live state vectors — the current position, altitude, velocity and heading of every aircraft aloft over CONUS, refreshed every 45 seconds.
+- Live state vectors — the current position, altitude, velocity and heading of every aircraft aloft over CONUS, refreshed every 60 seconds.
 - Historical flights — completed flights with origin, destination and timing, covering 2019-01 through 2021-06.
 
 How to answer:

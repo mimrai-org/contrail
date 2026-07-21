@@ -30,6 +30,11 @@ const smoothstep = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
+/** Wrap an angle to [-π, π]. */
+const wrapAngle = (a: number) => {
+  const t = (a + Math.PI) % (Math.PI * 2);
+  return (t < 0 ? t + Math.PI * 2 : t) - Math.PI;
+};
 
 interface Particle {
   x: number; y: number; z: number;
@@ -185,7 +190,10 @@ export function AsciiPlane({
       const idlePitch = -0.22 + Math.sin(time * 0.47) * 0.03 * sway;
       const idleRoll = Math.sin(time * 0.26) * 0.05 * sway;
 
-      const yaw = (idleYaw + dragYaw) * dragWeight + Math.PI * launch;
+      // dragYaw accumulates full spins; wrapping at the blend keeps the
+      // takeoff from unwinding every stored revolution — it only settles
+      // the short-path residue (at most half a turn).
+      const yaw = wrapAngle(idleYaw + dragYaw) * dragWeight + Math.PI * launch;
       const pitch =
         idlePitch * (1 - launch) + dragPitch * dragWeight + 0.5 * launch;
       const roll = idleRoll * (1 - launch) + Math.sin(launch * Math.PI) * 0.28;

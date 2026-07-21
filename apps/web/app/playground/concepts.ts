@@ -9,6 +9,13 @@ export interface PlaygroundConcept {
 
 export const CONCEPTS: PlaygroundConcept[] = [
   {
+    slug: "opening",
+    title: "Opening",
+    description:
+      "Pre-chat landing: a software-rendered ASCII aircraft you can drag, a scroll-driven launch, and a handover to the chat.",
+    artifact: "Landing / pre-chat opening",
+  },
+  {
     slug: "flight-card",
     title: "Flight card",
     description:

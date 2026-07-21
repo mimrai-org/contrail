@@ -1,0 +1,386 @@
+"use client";
+
+import { ArrowUpIcon, Volume2, VolumeX } from "lucide-react";
+import {
+  AnimatePresence,
+  animate,
+  motion,
+  useMotionValue,
+  useMotionValueEvent,
+  useScroll,
+  useSpring,
+  useTransform,
+  type MotionValue,
+} from "motion/react";
+import { useRef, useState } from "react";
+
+import { Button } from "@repo/ui/components/button";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupTextarea,
+} from "@repo/ui/components/input-group";
+
+import { Chat } from "../chat";
+import { AsciiPlane } from "./ascii-plane";
+
+/** Same prompts the real chat suggests — the opening hands over to it. */
+const SUGGESTIONS = [
+  "What's flying over Florida right now?",
+  "Show me the busiest routes today",
+  "Track the highest aircraft in the sky",
+];
+
+/**
+ * Synthesised turbine rumble: looped brown noise through a lowpass that opens
+ * with scroll progress. No audio assets, and nothing plays until the visitor
+ * opts in (autoplay policy would block it anyway).
+ */
+function useEngineRumble(progress: MotionValue<number>) {
+  const [on, setOn] = useState(false);
+  const audioRef = useRef<{
+    ctx: AudioContext;
+    filter: BiquadFilterNode;
+    gain: GainNode;
+  } | null>(null);
+
+  const toggle = () => {
+    if (audioRef.current) {
+      const { ctx } = audioRef.current;
+      void ctx.close();
+      audioRef.current = null;
+      setOn(false);
+      return;
+    }
+    const ctx = new AudioContext();
+    const seconds = 2;
+    const buffer = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let lastOut = 0;
+    for (let i = 0; i < data.length; i++) {
+      const white = Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.02 * white) / 1.02;
+      data[i] = lastOut * 3.5;
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 260;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.055;
+    source.connect(filter).connect(gain).connect(ctx.destination);
+    source.start();
+    audioRef.current = { ctx, filter, gain };
+    setOn(true);
+  };
+
+  /** Long fade to silence — the aircraft leaves, the chat works in quiet.
+   *  The lowpass closes alongside the volume so the engine reads as
+   *  receding into the distance rather than being switched off. */
+  const stop = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audioRef.current = null;
+    setOn(false);
+    const t = audio.ctx.currentTime;
+    audio.gain.gain.setValueAtTime(audio.gain.gain.value, t);
+    audio.gain.gain.exponentialRampToValueAtTime(0.0001, t + 4.5);
+    audio.filter.frequency.setValueAtTime(audio.filter.frequency.value, t);
+    audio.filter.frequency.linearRampToValueAtTime(140, t + 4.5);
+    setTimeout(() => void audio.ctx.close(), 5000);
+  };
+
+  useMotionValueEvent(progress, "change", (p) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    // Spooling up: the throttle follows the launch sequence.
+    audio.filter.frequency.value = 260 + p * 900;
+    audio.gain.gain.value = 0.055 + p * 0.075;
+  });
+
+  return { on, toggle, stop };
+}
+
+export function Opening() {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [draft, setDraft] = useState("");
+  const [locked, setLocked] = useState(false);
+  // Once set, the journey chrome yields to the real chat; the text becomes
+  // the visitor's first message.
+  const [chatText, setChatText] = useState<string | null>(null);
+
+  const { scrollYProgress } = useScroll({
+    target: trackRef,
+    offset: ["start start", "end end"],
+  });
+  const smoothed = useSpring(scrollYProgress, {
+    stiffness: 90,
+    damping: 24,
+    mass: 0.5,
+  });
+
+  const seal = () => {
+    setLocked(true);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
+
+  // One-way journey: `progress` mirrors the spring until the sequence lands,
+  // then freezes at 1 forever. Collapsing the scroll track below makes the
+  // takeoff irreversible — practically a page change, there is no way back.
+  const progress = useMotionValue(0);
+  useMotionValueEvent(smoothed, "change", (v) => {
+    if (locked) return;
+    if (v >= 0.99) {
+      progress.set(1);
+      seal();
+      return;
+    }
+    progress.set(v);
+  });
+
+  /** Backdrop dimmer for the chat phase (read by the render loop). */
+  const backdropFade = useMotionValue(1);
+
+  const {
+    on: soundOn,
+    toggle: toggleSound,
+    stop: stopSound,
+  } = useEngineRumble(progress);
+
+  /** Hand the keys to the chat: seal the scroll, finish the flight, dim the
+   *  backdrop, and let `Chat` send the visitor's text as its first message. */
+  const handover = (text: string) => {
+    if (chatText !== null) return;
+    seal();
+    void animate(progress, 1, { duration: 0.8, ease: "easeInOut" });
+    void animate(backdropFade, 0, { duration: 2, ease: "easeInOut" });
+    stopSound();
+    setChatText(text);
+  };
+
+  // Hero block bows out as the launch sequence takes over.
+  const heroOpacity = useTransform(progress, [0.04, 0.22], [1, 0]);
+  const heroY = useTransform(progress, [0.04, 0.22], [0, -48]);
+  const heroScale = useTransform(progress, [0.04, 0.22], [1, 0.95]);
+  const badgeOpacity = useTransform(progress, [0, 0.08], [1, 0]);
+  const launchOpacity = useTransform(
+    progress,
+    [0.24, 0.34, 0.55, 0.66],
+    [0, 1, 1, 0],
+  );
+  const chatOpacity = useTransform(progress, [0.68, 0.9], [0, 1]);
+  const chatY = useTransform(progress, [0.68, 0.9], [80, 0]);
+  const chatPointer = useTransform(progress, (v) =>
+    v > 0.7 ? ("auto" as const) : ("none" as const),
+  );
+  const gaugeScale = useTransform(progress, [0, 1], [0, 1]);
+
+  const inChat = chatText !== null;
+
+  return (
+    <div
+      ref={trackRef}
+      className={locked ? "relative h-svh bg-black" : "relative h-[320vh] bg-black"}
+    >
+      <div
+        className={
+          locked
+            ? "fixed inset-0 z-50 h-svh overflow-hidden bg-black"
+            : "sticky top-0 h-svh overflow-hidden"
+        }
+      >
+        {/* Hero type sits *behind* the aircraft: the ASCII canvas paints over
+            the letterforms, so the plane crosses in front of the title. */}
+        <motion.div
+          style={{ opacity: heroOpacity, y: heroY, scale: heroScale }}
+          className="pointer-events-none absolute inset-x-0 top-[11svh] flex flex-col items-center px-6 text-center"
+        >
+          <span className="flex w-full max-w-xs items-center gap-4 sm:max-w-sm">
+            <span className="h-px flex-1 bg-white/20" />
+            <span className="font-mono text-[10px] tracking-[0.5em] text-neutral-400 uppercase">
+              contrail
+            </span>
+            <span className="h-px flex-1 bg-white/20" />
+          </span>
+          <h1
+            style={{ fontFamily: "var(--font-pixel), var(--font-geist-mono), monospace" }}
+            className="mt-4 bg-gradient-to-b from-white via-neutral-200 to-neutral-600 bg-clip-text text-[clamp(3.5rem,15.5vw,15rem)] leading-[0.95] text-transparent uppercase select-none"
+          >
+            Contrail
+          </h1>
+          <p className="mt-5 max-w-md text-sm text-neutral-400 sm:text-base">
+            Live flight tracking, one question at a time.
+          </p>
+        </motion.div>
+
+        <AsciiPlane
+          progress={progress}
+          fade={backdropFade}
+          className="absolute inset-0 h-full w-full"
+        />
+
+        {/* HUD frame: thin amber corners + telemetry labels. It stays through
+            the chat phase, dimmed, as the room's chrome. */}
+        <motion.div
+          aria-hidden
+          animate={{ opacity: inChat ? 0.35 : 1 }}
+          transition={{ duration: 1 }}
+          className="pointer-events-none absolute inset-4 sm:inset-6"
+        >
+          <span className="absolute top-0 left-0 h-10 w-10 border-t border-l border-amber-200/30" />
+          <span className="absolute top-0 right-0 h-10 w-10 border-t border-r border-amber-200/30" />
+          <span className="absolute bottom-0 left-0 h-10 w-10 border-b border-l border-amber-200/30" />
+          <span className="absolute right-0 bottom-0 h-10 w-10 border-r border-b border-amber-200/30" />
+          <span className="absolute top-3 left-14 hidden font-mono text-[9px] tracking-[0.3em] text-neutral-500 uppercase sm:block">
+            data — opensky live feed
+          </span>
+          <span className="absolute top-3 right-14 hidden font-mono text-[9px] tracking-[0.3em] text-neutral-500 uppercase sm:block">
+            cadence — 60s
+          </span>
+          <span className="absolute bottom-3 left-14 hidden font-mono text-[9px] tracking-[0.3em] text-neutral-600 uppercase sm:block">
+            mission — ask the sky
+          </span>
+          <span className="absolute right-14 bottom-3 hidden font-mono text-[9px] tracking-[0.3em] text-neutral-600 uppercase sm:block">
+            year — 2026
+          </span>
+          {/* Altimeter-style gauge tracking the launch. */}
+          <span className="absolute top-1/2 right-1 hidden h-36 w-px -translate-y-1/2 bg-white/10 sm:block">
+            <motion.span
+              style={{ scaleY: gaugeScale }}
+              className="absolute inset-0 origin-top bg-amber-300/70"
+            />
+          </span>
+        </motion.div>
+
+        {/* Sound toggle — journey chrome, retired with the handover. */}
+        <motion.div
+          animate={{ opacity: inChat ? 0 : 1 }}
+          style={{ pointerEvents: inChat ? "none" : "auto" }}
+          className="absolute top-6 left-6 z-20 sm:top-8 sm:left-8"
+        >
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={toggleSound}
+            aria-pressed={soundOn}
+            aria-label={soundOn ? "Mute engine sound" : "Enable engine sound"}
+            className="rounded-full border border-white/10 text-neutral-400 hover:text-neutral-100"
+          >
+            {soundOn ? <Volume2 /> : <VolumeX />}
+          </Button>
+        </motion.div>
+
+        {/* Scroll invitation. */}
+        <motion.div
+          style={{ opacity: badgeOpacity }}
+          className="pointer-events-none absolute inset-x-0 bottom-[9svh] flex flex-col items-center gap-3"
+        >
+          <span className="animate-pulse border border-white/20 bg-black/60 px-4 py-2 font-mono text-[10px] tracking-[0.35em] text-neutral-300 uppercase">
+            scroll to launch
+          </span>
+          <span className="font-mono text-[8px] tracking-[0.3em] text-neutral-600 uppercase">
+            drag the aircraft · best experienced with sound
+          </span>
+        </motion.div>
+
+        {/* Mid-sequence callout. */}
+        <motion.div
+          style={{ opacity: launchOpacity }}
+          className="pointer-events-none absolute inset-x-0 top-[16svh] flex justify-center"
+        >
+          <span className="border border-amber-200/25 bg-black/60 px-4 py-2 font-mono text-[10px] tracking-[0.35em] text-amber-200/90 uppercase">
+            launch sequence initiated
+          </span>
+        </motion.div>
+
+        {/* Final keyframe: the composer IS the chat — whatever the visitor
+            types here becomes their first message. */}
+        <AnimatePresence>
+          {!inChat ? (
+            <motion.div
+              exit={{ opacity: 0, y: -24, transition: { duration: 0.35 } }}
+              style={{ opacity: chatOpacity, y: chatY, pointerEvents: chatPointer }}
+              className="absolute inset-x-0 bottom-[7svh] px-6"
+            >
+              <div className="mx-auto w-full max-w-xl">
+                <h2 className="text-center text-2xl font-semibold text-neutral-100 sm:text-3xl">
+                  How can I help you today?
+                </h2>
+                <p className="mt-2 text-center text-sm text-neutral-500">
+                  Ask anything about the sky.
+                </p>
+                <form
+                  className="mt-6"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (draft.trim()) handover(draft.trim());
+                  }}
+                >
+                  <InputGroup className="rounded-3xl border-transparent bg-neutral-900 shadow-lg">
+                    <InputGroupTextarea
+                      value={draft}
+                      onChange={(event) => setDraft(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" && !event.shiftKey) {
+                          event.preventDefault();
+                          if (draft.trim()) handover(draft.trim());
+                        }
+                      }}
+                      placeholder="Ask anything about the sky"
+                      rows={1}
+                      className="min-h-11 resize-none px-4 pt-3"
+                    />
+                    <InputGroupAddon align="block-end" className="px-2.5 pb-2">
+                      <span className="flex-1" />
+                      <InputGroupButton
+                        type="submit"
+                        size="icon-sm"
+                        variant="default"
+                        className="rounded-full"
+                        disabled={!draft.trim()}
+                        aria-label="Send message"
+                      >
+                        <ArrowUpIcon />
+                      </InputGroupButton>
+                    </InputGroupAddon>
+                  </InputGroup>
+                </form>
+                <div className="mt-4 flex flex-wrap justify-center gap-1.5">
+                  {SUGGESTIONS.map((suggestion) => (
+                    <Button
+                      key={suggestion}
+                      variant="outline"
+                      size="sm"
+                      className="rounded-full font-normal text-muted-foreground"
+                      onClick={() => handover(suggestion)}
+                    >
+                      {suggestion}
+                    </Button>
+                  ))}
+                </div>
+                <p className="mt-6 text-center font-mono text-[9px] tracking-[0.35em] text-neutral-600 uppercase">
+                  contrail — always on course
+                </p>
+              </div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+
+        {/* The real chat, over the dimmed ASCII sky. */}
+        {inChat ? (
+          <motion.div
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.2 }}
+            className="absolute inset-0 z-30"
+          >
+            <Chat initialText={chatText} />
+          </motion.div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

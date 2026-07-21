@@ -17,12 +17,13 @@ import {
   TableHeader,
   TableRow,
 } from "@repo/ui/components/table";
-import { QUERY_SOURCES, type QuerySource } from "@repo/ui/openui/sources";
+import { QUERY_SOURCES, type TableSource } from "@repo/ui/openui/sources";
 import { useQuery } from "@repo/ui/openui/use-query";
 
 export interface DataTableProps {
   title: string;
-  source: QuerySource;
+  /** Only table-shaped sources — a row limit alone must be a complete query. */
+  source: TableSource;
   limit: number;
   columns?: string[] | null;
 }

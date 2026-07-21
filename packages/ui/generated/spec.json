@@ -13,11 +13,11 @@
       "description": "A row of headline numbers (KPIs). Values must be pre-formatted strings — round numbers and add units or thousands separators yourself. Use for scale and severity summaries, two to four stats at a time."
     },
     "Table": {
-      "signature": "Table(title: string, source: \"live-planes\" | \"top-routes\" | \"route-months\" | \"flights-timeline\" | \"airline-months\" | \"dead-routes\", limit: number, columns?: string[])",
+      "signature": "Table(title: string, source: \"live-planes\" | \"top-routes\" | \"dead-routes\" | \"flights-timeline\", limit: number, columns?: string[])",
       "description": "Detail rows backing an answer. You name a source and a row limit; the rows are fetched for you — never type row data yourself. Use when the user wants to see the underlying records."
     },
     "Livemap": {
-      "signature": "Livemap(title: string, bbox?: number[], sinceSeconds?: number, highlight?: string)",
+      "signature": "Livemap(title: string, bbox?: number[], sinceSeconds?: number, from?: string, to?: string, highlight?: string)",
       "description": "Live radar. Shows every aircraft currently aloft as a heading-oriented symbol, and lets the user click one to ask about it. Use for any question about what is flying right now, or about traffic over a place."
     },
     "Routemap": {
@@ -189,10 +189,8 @@
             "enum": [
               "live-planes",
               "top-routes",
-              "route-months",
-              "flights-timeline",
-              "airline-months",
-              "dead-routes"
+              "dead-routes",
+              "flights-timeline"
             ]
           },
           "limit": {
@@ -249,6 +247,26 @@
                 "type": "integer",
                 "minimum": 45,
                 "maximum": 3600
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string"
               },
               {
                 "type": "null"

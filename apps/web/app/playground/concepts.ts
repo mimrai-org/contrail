@@ -15,4 +15,11 @@ export const CONCEPTS: PlaygroundConcept[] = [
       "Stacked-panel flight detail: route, schedule, progress arc and aircraft data.",
     artifact: "Plane detail / Livemap selection",
   },
+  {
+    slug: "swarm",
+    title: "Flight swarm",
+    description:
+      "Every flight of a real day as a moving dot — two days on one clock, April 2019 vs April 2020.",
+    artifact: "FlightSwarm / COVID replay",
+  },
 ];

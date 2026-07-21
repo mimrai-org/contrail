@@ -11,12 +11,11 @@ import {
   ArrowUpIcon,
   CheckIcon,
   CopyIcon,
-  Plane,
   PlusIcon,
   SquareIcon,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Bubble, BubbleContent } from "@repo/ui/components/bubble";
 import { Button } from "@repo/ui/components/button";
@@ -41,7 +40,6 @@ import {
   MessageScrollerViewport,
 } from "@repo/ui/components/message-scroller";
 import { Spinner } from "@repo/ui/components/spinner";
-import { cn } from "@repo/ui/lib/utils";
 
 // Type-only: erased at compile time, so the Trigger task never enters the
 // client bundle. It is what makes tool parts and data parts typed end to end.
@@ -65,7 +63,11 @@ function useChatId() {
   return chatId;
 }
 
-export function Chat() {
+/**
+ * `initialText` lets a host (the landing's opening sequence) hand over a
+ * first message: it is sent as soon as the chat mounts, exactly once.
+ */
+export function Chat({ initialText }: { initialText?: string } = {}) {
   const chatId = useChatId();
 
   const transport = useTriggerChatTransport<typeof contrailAgent>({
@@ -80,6 +82,14 @@ export function Chat() {
     transport,
   });
 
+  // Ref-guarded so StrictMode's double effect can't send the message twice.
+  const sentInitial = useRef(false);
+  useEffect(() => {
+    if (!initialText || sentInitial.current) return;
+    sentInitial.current = true;
+    void sendMessage({ text: initialText });
+  }, [initialText, sendMessage]);
+
   const busy = status === "streaming" || status === "submitted";
   // The turn is pending until the assistant's first token lands.
   const waiting =
@@ -89,19 +99,6 @@ export function Chat() {
 
   return (
     <div className="flex h-dvh w-full flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-2 px-4">
-        <Plane aria-hidden className="size-4 rotate-45" />
-        <span className="text-sm font-medium">Contrail</span>
-        <span className="flex-1" />
-        <span
-          aria-label={busy ? "Responding" : "Idle"}
-          className={cn(
-            "size-1.5 rounded-full",
-            busy ? "animate-pulse bg-amber-400" : "bg-muted-foreground/30",
-          )}
-        />
-      </header>
-
       {empty ? (
         // Top counterweight. Paired with the flex-1 spacer below the composer,
         // it is what holds the composer at screen-centre while the chat is

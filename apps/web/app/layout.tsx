@@ -14,6 +14,11 @@ const geistMono = localFont({
   src: "./fonts/GeistMonoVF.woff",
   variable: "--font-geist-mono",
 });
+/** Pixel display face (hero titles) — pairs with the ASCII-rendered scenes. */
+const geistPixel = localFont({
+  src: "./fonts/GeistPixel-Square.woff2",
+  variable: "--font-pixel",
+});
 
 export const metadata: Metadata = {
   title: "Contrail",
@@ -28,7 +33,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={cn("font-sans", geist.variable)}>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}
+        className={`${geistSans.variable} ${geistMono.variable} ${geistPixel.variable} font-sans antialiased`}
       >
         {children}
       </body>

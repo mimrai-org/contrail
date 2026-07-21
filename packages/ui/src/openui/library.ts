@@ -7,7 +7,7 @@ import { Routemap } from "@repo/ui/openui/components/routemap";
 import { Stack } from "@repo/ui/openui/components/stack";
 import { StatStrip } from "@repo/ui/openui/components/stat-strip";
 import { TextContent } from "@repo/ui/openui/components/text-content";
-import { QUERY_SOURCE_NAMES } from "@repo/ui/openui/sources";
+import { TABLE_SOURCE_NAMES } from "@repo/ui/openui/sources";
 
 /**
  * Contrail's visual vocabulary — the complete set of things the agent is able
@@ -24,7 +24,7 @@ import { QUERY_SOURCE_NAMES } from "@repo/ui/openui/sources";
  */
 
 const sourceEnum = z
-  .enum(QUERY_SOURCE_NAMES)
+  .enum(TABLE_SOURCE_NAMES)
   .describe("Which read endpoint supplies the rows");
 
 export const textContent = defineComponent({
@@ -112,7 +112,19 @@ export const livemap = defineComponent({
       .min(45)
       .max(3600)
       .nullish()
-      .describe("Lookback window. Defaults to 90 s, one ingestion poll."),
+      .describe(
+        "Lookback from now, in seconds. Defaults to 90 s, one ingestion poll. Cannot be combined with from/to.",
+      ),
+    from: z
+      .string()
+      .nullish()
+      .describe(
+        "Absolute start as an ISO 8601 UTC timestamp, e.g. '2026-07-20T13:00:00Z'. Give with `to` to show a past interval instead of live traffic. Cannot be combined with sinceSeconds.",
+      ),
+    to: z
+      .string()
+      .nullish()
+      .describe("Absolute end as an ISO 8601 UTC timestamp. Give with `from`."),
     highlight: z
       .string()
       .nullish()

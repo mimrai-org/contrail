@@ -15,6 +15,10 @@ export interface LivemapProps {
   title: string;
   bbox?: number[] | null;
   sinceSeconds?: number | null;
+  /** ISO 8601 start of an absolute interval; pairs with `to`. */
+  from?: string | null;
+  /** ISO 8601 end of an absolute interval; pairs with `from`. */
+  to?: string | null;
   highlight?: string | null;
 }
 
@@ -55,10 +59,18 @@ function bboxToParam(bbox?: number[] | null) {
 export function Livemap({ props }: ComponentRenderProps<LivemapProps>) {
   const triggerAction = useTriggerAction();
 
-  const { rows, error, loading } = useQuery<PlaneRow>("/api/live-planes", {
-    bbox: bboxToParam(props.bbox) ?? null,
-    sinceSeconds: props.sinceSeconds ?? 90,
-  });
+  // A lookback and an absolute interval are mutually exclusive at the read
+  // API, so the default lookback is applied only when no interval was asked
+  // for — sending both would be rejected as a contradiction, not merged.
+  const interval =
+    props.from != null || props.to != null
+      ? { from: props.from ?? null, to: props.to ?? null }
+      : { sinceSeconds: props.sinceSeconds ?? 90 };
+
+  const { rows, error, loading, notice } = useQuery<PlaneRow>(
+    "/api/live-planes",
+    { bbox: bboxToParam(props.bbox) ?? null, ...interval },
+  );
 
   const geojson = useMemo(
     () => ({
@@ -151,8 +163,18 @@ export function Livemap({ props }: ComponentRenderProps<LivemapProps>) {
               </Source>
             </Map>
           )}
+          {notice ? (
+            <div className="bg-background/80 text-muted-foreground absolute top-2 left-2 max-w-[80%] rounded px-2 py-1 text-xs backdrop-blur">
+              {notice}
+            </div>
+          ) : null}
           <div className="bg-background/80 text-muted-foreground absolute bottom-2 left-2 rounded px-2 py-1 text-xs backdrop-blur">
             {rows ? `${rows.length.toLocaleString()} aircraft` : "—"}
+            {/* An absolute interval is not live radar. Say which one this is,
+                rather than letting a past window read as the present. */}
+            {props.from != null || props.to != null
+              ? ` · ${props.from ?? "…"} → ${props.to ?? "…"}`
+              : ""}
             {props.title ? ` · ${props.title}` : ""}
           </div>
         </div>

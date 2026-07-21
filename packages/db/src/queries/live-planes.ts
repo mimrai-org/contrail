@@ -1,7 +1,7 @@
 import { clickhouse } from "../client";
 import {
   assertBoundingBox,
-  assertIntInRange,
+  resolveTimeWindow,
   type BoundingBoxParams,
 } from "./validate";
 
@@ -23,8 +23,15 @@ export interface LivePlaneRow {
 
 export interface LivePlanesParams {
   bbox?: BoundingBoxParams;
-  /** Lookback window, in [1, 3600] seconds. */
+  /**
+   * Lookback window, in [1, 3600] seconds. Mutually exclusive with
+   * `from`/`to` — see resolveTimeWindow.
+   */
   sinceSeconds?: number;
+  /** Inclusive ISO 8601 start of an absolute interval. Give with `to`. */
+  from?: string | null;
+  /** Exclusive ISO 8601 end of an absolute interval. Give with `from`. */
+  to?: string | null;
 }
 
 /** Default lookback (STD-06): the degraded single-account cadence is 90 s
@@ -45,17 +52,42 @@ const DEFAULT_SINCE_SECONDS = 180;
  * filter that latest vector, not the whole window. Filtering before picking
  * the latest would resurrect an older airborne position for a plane that has
  * since landed or left the box (audit DB-04).
+ *
+ * An explicit `from`/`to` reads `states` instead. That is not a tuning choice:
+ * `states_latest` is a ReplacingMergeTree collapsed on `icao24`, so it holds
+ * exactly one row per aircraft and has no history to offer an interval that
+ * ended in the past. `states` is `ORDER BY (icao24, ts)` and partitioned by
+ * day, so the interval scan is bounded by the partitions it touches.
  */
 export async function queryLivePlanes({
   bbox,
-  sinceSeconds = DEFAULT_SINCE_SECONDS,
+  sinceSeconds,
+  from,
+  to,
 }: LivePlanesParams = {}): Promise<LivePlaneRow[]> {
-  assertIntInRange("sinceSeconds", sinceSeconds, 1, 3600);
+  const window = resolveTimeWindow(
+    { from, to, sinceSeconds },
+    DEFAULT_SINCE_SECONDS,
+  );
   if (bbox) assertBoundingBox(bbox);
   const bboxFilter = bbox
     ? `AND lat BETWEEN {latMin: Float64} AND {latMax: Float64}
        AND lon BETWEEN {lonMin: Float64} AND {lonMax: Float64}`
     : "";
+
+  const source =
+    window.kind === "since"
+      ? `FROM states_latest
+          WHERE ts >= now() - toIntervalSecond({since: UInt32})`
+      : `FROM states
+          WHERE ts >= toDateTime({fromEpoch: UInt32})
+            AND ts <  toDateTime({toEpoch: UInt32})`;
+
+  const timeParams =
+    window.kind === "since"
+      ? { since: window.sinceSeconds }
+      : { fromEpoch: window.fromEpoch, toEpoch: window.toEpoch };
+
   const resultSet = await clickhouse().query({
     query: `
       SELECT
@@ -81,8 +113,7 @@ export async function queryLivePlanes({
               heading,
               ts,
               on_ground
-          FROM states_latest
-          WHERE ts >= now() - toIntervalSecond({since: UInt32})
+          ${source}
           ORDER BY ts DESC
           LIMIT 1 BY icao24
       )
@@ -90,7 +121,41 @@ export async function queryLivePlanes({
         ${bboxFilter}
     `,
     format: "JSONEachRow",
-    query_params: { since: sinceSeconds, ...bbox },
+    query_params: { ...timeParams, ...bbox },
   });
   return resultSet.json<LivePlaneRow>();
+}
+
+export interface StatesCoverage {
+  /** Epoch seconds UTC of the earliest recorded State Vector, or null if empty. */
+  fromEpoch: number | null;
+  /** Epoch seconds UTC of the latest recorded State Vector, or null if empty. */
+  toEpoch: number | null;
+}
+
+/**
+ * The span of time `states` actually holds.
+ *
+ * Called only when an explicit interval came back empty, so that the caller
+ * can say *why* it was empty. An empty interval is a fact about coverage, not
+ * a failure — reporting it as an error would teach the agent to retry a
+ * question that can never succeed.
+ */
+export async function queryStatesCoverage(): Promise<StatesCoverage> {
+  const resultSet = await clickhouse().query({
+    query: `
+      SELECT
+          toUnixTimestamp(min(ts)) AS fromEpoch,
+          toUnixTimestamp(max(ts)) AS toEpoch
+      FROM states
+    `,
+    format: "JSONEachRow",
+  });
+  const [row] = await resultSet.json<StatesCoverage>();
+  // An empty table yields the DateTime epoch (0), which is not coverage.
+  const empty = !row?.fromEpoch;
+  return {
+    fromEpoch: empty ? null : row.fromEpoch,
+    toEpoch: empty ? null : row.toEpoch,
+  };
 }

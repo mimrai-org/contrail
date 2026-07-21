@@ -17,7 +17,7 @@
       "description": "Detail rows backing an answer. You name a source and a row limit; the rows are fetched for you — never type row data yourself. Use when the user wants to see the underlying records."
     },
     "Livemap": {
-      "signature": "Livemap(title: string, bbox?: number[], sinceSeconds?: number, highlight?: string)",
+      "signature": "Livemap(title: string, bbox?: number[], sinceSeconds?: number, from?: string, to?: string, highlight?: string)",
       "description": "Live radar. Shows every aircraft currently aloft as a heading-oriented symbol, and lets the user click one to ask about it. Use for any question about what is flying right now, or about traffic over a place."
     },
     "Routemap": {
@@ -221,6 +221,26 @@
                 "type": "integer",
                 "minimum": 45,
                 "maximum": 3600
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string"
               },
               {
                 "type": "null"

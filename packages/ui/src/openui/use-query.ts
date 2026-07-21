@@ -6,6 +6,12 @@ export interface QueryState<T> {
   rows: T[] | null;
   error: string | null;
   loading: boolean;
+  /**
+   * A truthful explanation of an empty-but-successful result — e.g. an
+   * absolute interval that falls outside recorded coverage. Distinct from
+   * `error`: the query ran, there was simply nothing there.
+   */
+  notice: string | null;
 }
 
 /**
@@ -28,11 +34,12 @@ export function useQuery<T>(
     rows: null,
     error: null,
     loading: true,
+    notice: null,
   });
 
   useEffect(() => {
     const controller = new AbortController();
-    setState({ rows: null, error: null, loading: true });
+    setState({ rows: null, error: null, loading: true, notice: null });
 
     fetch(path, {
       method: "POST",
@@ -42,9 +49,16 @@ export function useQuery<T>(
     })
       .then(async (res) => {
         if (!res.ok) throw new Error(await res.text());
-        return (await res.json()) as { rows: T[] };
+        return (await res.json()) as { rows: T[]; notice?: string | null };
       })
-      .then((body) => setState({ rows: body.rows, error: null, loading: false }))
+      .then((body) =>
+        setState({
+          rows: body.rows,
+          error: null,
+          loading: false,
+          notice: body.notice ?? null,
+        }),
+      )
       .catch((error: unknown) => {
         // An aborted fetch is a re-render, not a failure — leave the state alone
         // so the component keeps showing the previous rows until the new ones land.
@@ -53,6 +67,7 @@ export function useQuery<T>(
           rows: null,
           error: error instanceof Error ? error.message : String(error),
           loading: false,
+          notice: null,
         });
       });
 

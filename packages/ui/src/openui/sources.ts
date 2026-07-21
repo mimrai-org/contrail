@@ -2,22 +2,31 @@
  * The read endpoints an OpenUI component may resolve its parameters against.
  *
  * This map is the whole client-side data surface. It is deliberately closed:
- * the agent picks a source by name from this list, so it can never point a
- * component at an arbitrary URL.
+ * a component picks a source by name from this list, so it can never point at
+ * an arbitrary URL.
  */
 export const QUERY_SOURCES = {
   "live-planes": "/api/live-planes",
   "top-routes": "/api/top-routes",
+  trajectory: "/api/trajectory",
 } as const;
 
 export type QuerySource = keyof typeof QUERY_SOURCES;
 
 /**
+ * The subset a `Table` may name.
+ *
+ * Not every source is table-shaped. `Table` sends exactly `{limit}` and
+ * renders whatever rows come back, so a source belongs here only if a row
+ * limit alone is a complete query. `/api/trajectory` requires an `icao24` and
+ * an interval, so a Table pointed at it would 400 every time — the agent must
+ * not be handed that affordance.
+ *
+ * `Trajectory` reaches its endpoint directly, the same way `Livemap` does.
  * Typed as a non-empty tuple of literals rather than string[], so z.enum()
- * downstream produces the literal union and the component's `source` prop stays
- * narrow all the way into the generated spec.
+ * downstream produces the literal union and the `source` prop stays narrow all
+ * the way into the generated spec.
  */
-export const QUERY_SOURCE_NAMES = Object.keys(QUERY_SOURCES) as [
-  QuerySource,
-  ...QuerySource[],
-];
+export const TABLE_SOURCE_NAMES = ["live-planes", "top-routes"] as const;
+
+export type TableSource = (typeof TABLE_SOURCE_NAMES)[number];

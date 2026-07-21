@@ -1,5 +1,7 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { createDbClient } from "../src/client";
+import { rebuildFlightTracks } from "../src/flight-tracks";
+import { rebuildMonthlyStats } from "../src/monthly-stats";
 import { rebuildRouteStats } from "../src/route-stats";
 import { publishViaStaging } from "../src/staging";
 import {
@@ -173,6 +175,14 @@ async function main(): Promise<number> {
   console.log("Rebuilding route_stats from the new dataset…");
   await rebuildRouteStats(client);
   console.log("route_stats rebuilt.");
+
+  console.log("Rebuilding monthly derived tables from the new dataset…");
+  await rebuildMonthlyStats(client);
+  console.log("route_stats_monthly, flight_counts_daily and airline_stats_monthly rebuilt.");
+
+  console.log("Rebuilding flight_tracks from the new dataset…");
+  await rebuildFlightTracks(client);
+  console.log("flight_tracks rebuilt.");
 
   console.log(
     "The previous dataset remains in flights_staging as a rollback copy — " +

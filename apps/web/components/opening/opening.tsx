@@ -222,28 +222,24 @@ export function Opening() {
           className="absolute inset-0 h-full w-full"
         />
 
-        {/* HUD frame: thin amber corners + telemetry labels. It stays through
-            the chat phase, dimmed, as the room's chrome. */}
+        {/* HUD telemetry labels. They stay through the chat phase, dimmed,
+            as the room's chrome. */}
         <motion.div
           aria-hidden
           animate={{ opacity: inChat ? 0.35 : 1 }}
           transition={{ duration: 1 }}
           className="pointer-events-none absolute inset-4 sm:inset-6"
         >
-          <span className="absolute top-0 left-0 h-10 w-10 border-t border-l border-amber-200/30" />
-          <span className="absolute top-0 right-0 h-10 w-10 border-t border-r border-amber-200/30" />
-          <span className="absolute bottom-0 left-0 h-10 w-10 border-b border-l border-amber-200/30" />
-          <span className="absolute right-0 bottom-0 h-10 w-10 border-r border-b border-amber-200/30" />
-          <span className="absolute top-3 left-14 hidden font-mono text-[9px] tracking-[0.3em] text-neutral-500 uppercase sm:block">
+          <span className="absolute top-0 left-0 hidden font-mono text-[9px] tracking-[0.3em] text-neutral-500 uppercase sm:block">
             data — opensky live feed
           </span>
-          <span className="absolute top-3 right-14 hidden font-mono text-[9px] tracking-[0.3em] text-neutral-500 uppercase sm:block">
+          <span className="absolute top-0 right-0 hidden font-mono text-[9px] tracking-[0.3em] text-neutral-500 uppercase sm:block">
             cadence — 60s
           </span>
-          <span className="absolute bottom-3 left-14 hidden font-mono text-[9px] tracking-[0.3em] text-neutral-600 uppercase sm:block">
+          <span className="absolute bottom-0 left-0 hidden font-mono text-[9px] tracking-[0.3em] text-neutral-600 uppercase sm:block">
             mission — ask the sky
           </span>
-          <span className="absolute right-14 bottom-3 hidden font-mono text-[9px] tracking-[0.3em] text-neutral-600 uppercase sm:block">
+          <span className="absolute right-0 bottom-0 hidden font-mono text-[9px] tracking-[0.3em] text-neutral-600 uppercase sm:block">
             year — 2026
           </span>
           {/* Altimeter-style gauge tracking the launch. */}

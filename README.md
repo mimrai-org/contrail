@@ -1,159 +1,206 @@
-# Turborepo starter
+# Contrail
 
-This Turborepo starter is maintained by the Turborepo core team.
+Geospatial air-traffic chat agent: you ask in natural language, and the answer
+is an interactive visual — a live radar, an animated route network, a replay of
+a real day — not a wall of text.
 
-## Using this example
+The OpenSky API is a snapshot with no memory. Contrail is the queryable memory:
+a ClickHouse-backed record of what flew, where, and when — including the most
+dramatic 30 months in aviation history, the COVID-19 collapse.
 
-Run the following command:
+Built for the ClickHouse × Trigger.dev hackathon 2026 ("Beyond the Wall of
+Text").
 
-```sh
-npx create-turbo@latest
+## How it works
+
+```
+you ──chat──▶ apps/web (Next.js)
+                │ Trigger.dev React transport
+                ▼
+              contrail-agent (chat.agent, packages/jobs)
+                │  system prompt + component spec   packages/agent
+                │  tools → @repo/db → ClickHouse    (aggregates only)
+                ▼
+              answer streams as prose + OpenUI Lang
+                │
+                ▼
+              apps/web renders Components (@repo/ui)
+                │ each Component fetches its own rows
+                ▼
+              apps/web/app/api/* → @repo/db → ClickHouse
 ```
 
-## What's inside?
+The rule that governs everything: **parameters, not datasets**. The model emits
+the *parameters* of a query (a bounding box, a date, a limit) — never rows. A
+Component resolves those parameters against the read API client-side. A 60,000
+flight replay costs the model about thirty tokens, and the model can never
+hallucinate a coordinate because data never travels through it.
 
-This Turborepo includes the following packages/apps:
+Every number the model *states* comes from a summary tool (`summarizeAirspace`,
+`summarizeRoutes`, `summarizeCovidImpact`, `summarizeAirlines`) — small
+aggregates, never rows. The stock OpenUI prompt rule that tells models to
+"generate realistic/plausible data" is stripped at build time, and the build
+fails if that stripping ever stops matching (`packages/agent/src/prompt.ts`).
 
-### Apps and Packages
+## The data
 
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `eslint-config-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
+### Live — State Vectors over the continental US
 
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
+A Trigger.dev task polls the OpenSky REST API every 60 s and ingests every
+aircraft aloft over CONUS into ClickHouse: `states` (append-only history,
+ordered for trajectory reads), `states_latest` (materialized latest position
+per aircraft) and `traffic_density` (materialized geohash-5 × minute counts).
 
-### Utilities
+### Historical — 66M flights worldwide, 2019-01 → 2021-06
 
-This Turborepo has some additional tools already setup for you:
+The historical record is the OpenSky flightlist, seeded 100% server-side:
+ClickHouse Cloud downloads 30 monthly CSVs straight from Zenodo with the
+`url()` table function into a staging table, verifies the expected 66,010,819
+rows, and publishes atomically with `EXCHANGE TABLES` — readers never see a
+half-loaded dataset.
 
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
+> Xavier Olive, Martin Strohmeier, Jannis Lübbe. *Crowdsourced air traffic
+> data from The OpenSky Network 2019–2021.*
+> [doi:10.5281/zenodo.5092942](https://doi.org/10.5281/zenodo.5092942)
 
-### Build
+Each flight carries callsign, aircraft (icao24, typecode, registration),
+origin/destination ICAO codes, first/last-seen timestamps and takeoff/landing
+coordinates. No commercial data exists in it: no schedules, delays,
+cancellations or passenger counts — and the agent says so rather than guess.
 
-To build all apps and packages, run the following command:
+The window is the point: it brackets COVID-19. An intact 2019 network, the
+March-2020 collapse (April 2020: −64.5% flights year-over-year; quietest day
+2020-04-12 with 19,731 flights vs a 2019 peak of 103,782), and the partial
+recovery to −4.5% by June 2021.
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
+## Derived tables — the COVID layer
+
+`flights` is static after the seed and 66M rows deep; aggregating it at
+request time costs seconds. Every read path therefore goes through a derived
+table, rebuilt from `flights` after each seed via the same staging +
+`EXCHANGE TABLES` publish (never observable half-built):
+
+| Table | Rows | Feeds |
+| --- | --- | --- |
+| `route_stats` | ~1.6M | All-time Routemap, `top-routes` |
+| `route_stats_monthly` | ~5.5M | Routemap timeline/month modes, dead-routes, COVID tools |
+| `flight_counts_daily` | ~900 | TrendChart, `summarizeCovidImpact` |
+| `airline_stats_monthly` | ~80K | AirlineTrends, `summarizeAirlines` |
+| `flight_tracks` | ~64M | FlightSwarm (day-ordered replay reads) |
+
+`flight_tracks` is the slim replay copy: reading one day of flights went from a
+~7 s full scan to a ~0.1–1.2 s contiguous read by ordering on `day` and keeping
+only the six numbers a moving dot needs.
+
+Rebuild standalone with `bun run build:route-stats`, `build:monthly-stats`,
+`build:flight-tracks` in `packages/db` (the seed runs all of them itself).
+
+## The agent's vocabulary
+
+The component library is closed — these nine are everything the agent can draw
+(`packages/ui/src/openui/library.ts`):
+
+| Component | What it shows |
+| --- | --- |
+| `Stack` / `TextContent` | Layout and in-layout prose |
+| `StatStrip` | Pre-formatted headline KPIs |
+| `Table` | Rows from a named source (`top-routes`, `dead-routes`, `flights-timeline`, …) |
+| `Livemap` | Live radar: current State Vectors, click a plane to ask about it |
+| `Routemap` | The historical route network as volume-weighted arcs; `month` snapshots one month, `timeline` animates all 30 |
+| `TrendChart` | Flight volume over time — the collapse curve, with dated event markers |
+| `AirlineTrends` | Monthly volume per airline; `indexed` normalises each to its 2019 level |
+| `FlightSwarm` | One or two real days replayed as moving dots on a shared clock |
+
+### How the Routemap timeline works
+
+One payload carries the busiest routes with a dense 30-month flight-count
+array each (`/api/route-months`, zero-filled server-side). Scrubbing or
+autoplaying recomputes the arc styling client-side — no refetch per month. The
+width scale is fixed to the busiest route-month of the whole range, so the
+collapse doesn't quietly rescale itself away; routes at zero remain as faint
+ghosts, because the scar tissue is part of the picture.
+
+### How the FlightSwarm animation works
+
+The EUROCONTROL-style replay. The dataset has no en-route positions, so each
+flight is **interpolated origin→destination** across its firstseen→lastseen
+window — the caption says so, and the prompt forbids presenting the dots as
+radar tracks. What is real: which flights flew, when, between which airports,
+and how many are airborne at any instant.
+
+- **Payload**: one day from `flight_tracks` as compact tuples
+  `[t0, t1, o_lon, o_lat, d_lon, d_lat]`, times in seconds relative to the
+  day's 00:00 UTC. `t0` is often negative — flightlist's `day` is the arrival
+  date, so red-eyes are already airborne when the clock starts, as in reality.
+  Days above the limit (60K) are down-sampled by deterministic hash, not
+  truncated.
+- **Rendering**: a plain 2D canvas over a Mapbox map, typed arrays, one
+  `requestAnimationFrame` loop driving both panels. React never re-renders
+  during playback (clock, counters and scrubber update through refs). Two
+  paths:
+  - *Fast path* (flat map, camera idle): endpoints are projected to pixels
+    once; each frame is a lerp and a `fillRect`. ~100K flights at 60 fps.
+  - *Direct path* (3D globe, or while panning/zooming): only the flights
+    airborne at sim-time (~10% of a day) are projected through the live
+    camera each frame; on the globe, the far hemisphere is culled by angular
+    distance so back-side dots don't fold into the visible disc.
+- **The look**: additive blending makes overlapping dots burn brighter —
+  density reads as heat — and a destination-out fade leaves comet trails
+  (screen-space, so they reset while the camera moves). Two days side by side
+  share one clock: April 2019's thousands and April 2020's hundreds drain in
+  lockstep.
+
+Audition it without the agent at `/playground/swarm` (day pairs, region
+presets, flat/globe, day length).
+
+## Honesty notes & limitations
+
+- **Interpolated positions.** FlightSwarm dots travel straight lines between
+  airports on the schedule of the real flight. They are not radar tracks and
+  are labelled as such.
+- **`day` is the arrival date** in the flightlist, so a day's replay includes
+  flights that took off the previous evening (negative `t0`).
+- **Source data gap**: 2019-09-22 has only 3,299 flights — an ingestion gap in
+  the upstream dataset, not a real quiet day. Tools scope "quietest day" to
+  2020 so it can never be quoted as one.
+- **Airline = callsign prefix.** Three-letter ICAO prefixes (SWA, DAL, RYR…)
+  from callsigns shaped like airline flight numbers — 73% of flights. General
+  aviation (tail-number callsigns) is excluded from airline comparisons.
+- **Dead route** means ≥100 flights in 2019 and zero in 2021-H1. The threshold
+  is shared between the table and the tool so both describe the same
+  population. (The headline result is real: every route into Berlin Tegel
+  shows `last_flown = 2020-11` — the airport closed for good that month.)
+- **Live coverage is CONUS only**; the historical record is worldwide.
+- **No commercial information** in either dataset.
+
+## Running it
+
+Requirements: bun, a ClickHouse instance (Cloud or local), a Mapbox token, a
+Trigger.dev project.
 
 ```sh
-cd my-turborepo
-turbo build
+bun install
+
+# 1. Database (packages/db — CLICKHOUSE_URL in .env.local, see .env.example)
+bun run migrate            # numbered SQL migrations, tracked in _migrations
+bun run seed:flights       # server-side Zenodo seed + all derived rebuilds
+
+# 2. Web (apps/web — needs CLICKHOUSE_URL and NEXT_PUBLIC_MAPBOX_TOKEN)
+bun dev                    # chat at /, concepts at /playground
+
+# 3. Agent + ingestion (packages/jobs — Trigger.dev project)
+bunx trigger.dev@latest dev
 ```
 
-Without global `turbo`, use your package manager:
+Model access goes through the Vercel AI Gateway (`AI_GATEWAY_API_KEY` in the
+Trigger.dev dashboard); the system prompt and model are versioned with
+`prompts.define`, overridable from the dashboard without a redeploy.
 
-```sh
-cd my-turborepo
-npx turbo build
-bun dlx turbo build
-bun exec turbo build
-```
+## More documentation
 
-You can build a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo build --filter=docs
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo build --filter=docs
-bun exec turbo build --filter=docs
-bun exec turbo build --filter=docs
-```
-
-### Develop
-
-To develop all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo dev
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo dev
-bun exec turbo dev
-bun exec turbo dev
-```
-
-You can develop a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo dev --filter=web
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo dev --filter=web
-bun exec turbo dev --filter=web
-bun exec turbo dev --filter=web
-```
-
-### Remote Caching
-
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo login
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo login
-bun exec turbo login
-bun exec turbo login
-```
-
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
-
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo link
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo link
-bun exec turbo link
-bun exec turbo link
-```
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)
+- `CONTEXT.md` — the domain language (use these exact terms).
+- `docs/adr/` — architecture decision records, including why there's no ORM
+  (0003), how live ingestion is sourced (0006), and the derived-table +
+  interpolated-replay design behind the COVID analytics (0007).
+- `HANDBOOK.md` — hackathon rules, judging criteria and planning.
+- `packages/agent/README.md` — the agent's tools, prompt safety and invariant.

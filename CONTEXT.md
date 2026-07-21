@@ -7,7 +7,7 @@ Geospatial air-traffic chat agent: the user asks in natural language and the ans
 ### Data
 
 **Flight**:
-A complete flight observed by the OpenSky network: aircraft, origin, destination, and takeoff/landing times. The unit of the deep historical record (2019-01 through 2021-06).
+A complete flight observed by the OpenSky network: aircraft, origin, destination, and takeoff/landing times. The unit of the deep historical record (2019-01 through 2021-06, worldwide — a window that brackets the COVID-19 collapse).
 _Avoid_: trip, journey, historical flight
 
 **State Vector**:
@@ -25,6 +25,14 @@ _Avoid_: region, area (when referring to the capture region)
 **Ingestion**:
 The continuous process that turns OpenSky's amnesiac API into queryable memory — the "time machine".
 
+**Derived Table**:
+A read-optimised table rebuilt from `flights` after each seed via staging + `EXCHANGE TABLES`, so no request-time query ever aggregates 66M rows: `route_stats`, `route_stats_monthly`, `flight_counts_daily`, `airline_stats_monthly`, `flight_tracks`. Distinct from the live materialized views, which update incrementally with Ingestion.
+_Avoid_: cache, materialized view (for these)
+
+**Airline**:
+The three-letter ICAO callsign prefix (SWA, DAL, RYR…) of callsigns shaped like airline flight numbers — the one piece of operator identity the dataset carries, covering 73% of Flights. General aviation has no Airline.
+_Avoid_: carrier, operator (as data terms)
+
 ### Agent
 
 See ADR-0006 for why the visual answer is a component call rather than a typed value.
@@ -38,7 +46,7 @@ The line-oriented DSL the agent writes to compose Components (`root = Livemap("T
 _Avoid_: spec, UI JSON
 
 **Routemap**:
-Component drawing origin→destination Arcs over a map; shows the historical route network.
+Component drawing origin→destination Arcs over a map; shows the historical route network. Its `month` prop snapshots a single month; `timeline` animates all 30 months with a slider — arcs at zero stay visible as ghosts.
 
 **Arc**:
 An aggregated route between two airports with its flight volume; the constituent of the Routemap.
@@ -50,6 +58,16 @@ Live radar Component: recent State Vectors as aircraft positioned and oriented b
 **Plane**:
 The most recent State Vector of an aircraft as presented by the Livemap.
 _Avoid_: airplane (in the contract), aircraft
+
+**TrendChart**:
+Component drawing flight volume over time (day or month granularity) — the COVID collapse curve. Its markers pin well-known dated events; they pair with the curve, never assert causes.
+
+**AirlineTrends**:
+Component drawing monthly volume per Airline as one line each; `indexed` mode normalises every Airline to its own 2019 average (100 = pre-COVID level).
+
+**FlightSwarm**:
+Component replaying one or two real days as moving dots, each Flight interpolated origin→destination across its firstseen→lastseen window, on one shared clock. The days, times and counts are real; the in-between positions are interpolation, and the UI says so.
+_Avoid_: simulation, particles, radar replay
 
 **Tool**:
 A server-side capability the model calls in order to *reason* — it returns small aggregates, never rows. Distinct from an OpenUI `toolProvider` fetcher, which is client-side and resolves a Component's parameters into rows. Always say which is meant.

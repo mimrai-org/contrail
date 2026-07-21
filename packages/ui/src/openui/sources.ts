@@ -8,6 +8,10 @@
 export const QUERY_SOURCES = {
   "live-planes": "/api/live-planes",
   "top-routes": "/api/top-routes",
+  "route-months": "/api/route-months",
+  "flights-timeline": "/api/flights-timeline",
+  "airline-months": "/api/airline-months",
+  "dead-routes": "/api/dead-routes",
 } as const;
 
 export type QuerySource = keyof typeof QUERY_SOURCES;

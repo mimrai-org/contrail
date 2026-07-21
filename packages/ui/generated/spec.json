@@ -13,7 +13,7 @@
       "description": "A row of headline numbers (KPIs). Values must be pre-formatted strings — round numbers and add units or thousands separators yourself. Use for scale and severity summaries, two to four stats at a time."
     },
     "Table": {
-      "signature": "Table(title: string, source: \"live-planes\" | \"top-routes\", limit: number, columns?: string[])",
+      "signature": "Table(title: string, source: \"live-planes\" | \"top-routes\" | \"route-months\" | \"flights-timeline\" | \"airline-months\" | \"dead-routes\", limit: number, columns?: string[])",
       "description": "Detail rows backing an answer. You name a source and a row limit; the rows are fetched for you — never type row data yourself. Use when the user wants to see the underlying records."
     },
     "Livemap": {
@@ -21,8 +21,20 @@
       "description": "Live radar. Shows every aircraft currently aloft as a heading-oriented symbol, and lets the user click one to ask about it. Use for any question about what is flying right now, or about traffic over a place."
     },
     "Routemap": {
-      "signature": "Routemap(title: string, limit?: number)",
-      "description": "The historical route network (2019-01 to 2021-06) drawn as origin-to-destination arcs, weighted by how many flights each carries. Use for questions about which routes exist or which are busiest — not for live traffic."
+      "signature": "Routemap(title: string, timeline?: boolean, month?: string, limit?: number)",
+      "description": "The historical route network (2019-01 to 2021-06) drawn as origin-to-destination arcs, weighted by how many flights each carries. Use for questions about which routes exist or which are busiest — not for live traffic. Set timeline for an animated month-by-month slider (THE way to show COVID reshaping the network), or month for a single month's snapshot; two month snapshots in a Stack make a before/after comparison."
+    },
+    "TrendChart": {
+      "signature": "TrendChart(title: string, granularity?: \"day\" | \"month\", markers?: {date: string, label: string}[])",
+      "description": "Flight volume over time (2019-01 to 2021-06) as an area chart — the COVID collapse curve. The points come from a pre-aggregated timeline; you never type them. Use for any question about how traffic changed over time."
+    },
+    "AirlineTrends": {
+      "signature": "AirlineTrends(title: string, top?: number, indexed?: boolean)",
+      "description": "Monthly flight volume for the busiest airlines (three-letter callsign prefixes like SWA, DAL, RYR), one line per airline. Set indexed to normalise each airline to its 2019 average (100 = pre-COVID level) — the view that answers who weathered COVID best."
+    },
+    "FlightSwarm": {
+      "signature": "FlightSwarm(title: string, dates: string[], bbox?: number[], durationSec?: number, globe?: boolean)",
+      "description": "A real day of traffic replayed as moving dots — every flight travels origin→destination on a shared clock, so thousands of dots draining to hundreds IS the COVID collapse. One date for a single day; two dates side by side for a before/after (match weekdays, e.g. 2019-04-03 vs 2020-04-01, both Wednesdays). The most dramatic COVID visual; positions are interpolated between airports, not radar tracks."
     }
   },
   "schema": {
@@ -46,6 +58,15 @@
       },
       "Routemap": {
         "$ref": "#/$defs/Routemap"
+      },
+      "TrendChart": {
+        "$ref": "#/$defs/TrendChart"
+      },
+      "AirlineTrends": {
+        "$ref": "#/$defs/AirlineTrends"
+      },
+      "FlightSwarm": {
+        "$ref": "#/$defs/FlightSwarm"
       }
     },
     "required": [
@@ -54,7 +75,10 @@
       "StatStrip",
       "Table",
       "Livemap",
-      "Routemap"
+      "Routemap",
+      "TrendChart",
+      "AirlineTrends",
+      "FlightSwarm"
     ],
     "additionalProperties": false,
     "$defs": {
@@ -164,7 +188,11 @@
             "type": "string",
             "enum": [
               "live-planes",
-              "top-routes"
+              "top-routes",
+              "route-months",
+              "flights-timeline",
+              "airline-months",
+              "dead-routes"
             ]
           },
           "limit": {
@@ -250,12 +278,33 @@
           "title": {
             "type": "string"
           },
+          "timeline": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "month": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "limit": {
             "anyOf": [
               {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 1000
+                "maximum": 500
               },
               {
                 "type": "null"
@@ -267,7 +316,156 @@
           "title"
         ],
         "additionalProperties": false,
-        "description": "The historical route network (2019-01 to 2021-06) drawn as origin-to-destination arcs, weighted by how many flights each carries. Use for questions about which routes exist or which are busiest — not for live traffic."
+        "description": "The historical route network (2019-01 to 2021-06) drawn as origin-to-destination arcs, weighted by how many flights each carries. Use for questions about which routes exist or which are busiest — not for live traffic. Set timeline for an animated month-by-month slider (THE way to show COVID reshaping the network), or month for a single month's snapshot; two month snapshots in a Stack make a before/after comparison."
+      },
+      "TrendChart": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "granularity": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "month"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "markers": {
+            "anyOf": [
+              {
+                "maxItems": 4,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "date": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "date",
+                    "label"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false,
+        "description": "Flight volume over time (2019-01 to 2021-06) as an area chart — the COVID collapse curve. The points come from a pre-aggregated timeline; you never type them. Use for any question about how traffic changed over time."
+      },
+      "AirlineTrends": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "top": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "indexed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false,
+        "description": "Monthly flight volume for the busiest airlines (three-letter callsign prefixes like SWA, DAL, RYR), one line per airline. Set indexed to normalise each airline to its 2019 average (100 = pre-COVID level) — the view that answers who weathered COVID best."
+      },
+      "FlightSwarm": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "dates": {
+            "minItems": 1,
+            "maxItems": 2,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          },
+          "bbox": {
+            "anyOf": [
+              {
+                "minItems": 4,
+                "maxItems": 4,
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "durationSec": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 15,
+                "maximum": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "globe": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "dates"
+        ],
+        "additionalProperties": false,
+        "description": "A real day of traffic replayed as moving dots — every flight travels origin→destination on a shared clock, so thousands of dots draining to hundreds IS the COVID collapse. One date for a single day; two dates side by side for a before/after (match weekdays, e.g. 2019-04-03 vs 2020-04-01, both Wednesdays). The most dramatic COVID visual; positions are interpolated between airports, not radar tracks."
       }
     }
   },

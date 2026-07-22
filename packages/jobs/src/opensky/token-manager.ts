@@ -8,13 +8,17 @@ export interface OpenSkyAccount {
   clientSecret: string;
 }
 
-/** Con OPENSKY_BASE_URL, api y auth salen por el mismo proxy del homeserver,
- * que enruta por prefijo /api|/auth (OpenSky bloquea IPs de datacenter). */
-export const TOKEN_URL =
-  (process.env.OPENSKY_BASE_URL ?? "https://auth.opensky-network.org").replace(
-    /\/+$/,
-    "",
-  ) + "/auth/realms/opensky-network/protocol/openid-connect/token";
+/** With OPENSKY_BASE_URL set, api and auth requests go through the same
+ * homeserver proxy, which routes by /api|/auth prefix (OpenSky blocks
+ * datacenter IPs). */
+export function buildTokenUrl(base?: string): string {
+  return (
+    (base ?? "https://auth.opensky-network.org").replace(/\/+$/, "") +
+    "/auth/realms/opensky-network/protocol/openid-connect/token"
+  );
+}
+
+export const TOKEN_URL = buildTokenUrl(process.env.OPENSKY_BASE_URL);
 
 /** OAuth rejection that points at the credential itself (400/401/403): the
  * caller must report it to the account-health policy instead of counting it
@@ -38,6 +42,7 @@ const REFRESH_MARGIN_S = 60;
 export interface TokenManagerOptions {
   fetchImpl?: typeof fetch;
   now?: () => number;
+  tokenUrl?: string;
 }
 
 interface CachedToken {
@@ -66,7 +71,7 @@ export class TokenManager {
     }
 
     const response = await fetchWithRetry(
-      TOKEN_URL,
+      this.options.tokenUrl ?? TOKEN_URL,
       {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },

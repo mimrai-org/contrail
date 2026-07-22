@@ -264,8 +264,8 @@ function toRankedEvent(row: RankedRow): RankedEvent {
  *
  * `bests` is carried as an array and searched with `arrayCount` rather than
  * joined: it holds one entry per aircraft-with-an-event (a few hundred over
- * the demo Window), so the scan cost is entirely in `observed`, where it
- * belongs and where it is honest.
+ * a typical queried interval), so the scan cost is entirely in `observed`,
+ * where it belongs and where it is honest.
  */
 const rankingSql = (eventsTable: string, statesTable: string) => `
 WITH
@@ -273,9 +273,9 @@ WITH
     -- complete measurement (max ended_at). This is the read-side dedup for the
     -- retained history: detection re-emits an Event on every overlapping run,
     -- and a manoeuvre truncated at one run's leading edge is re-recorded whole
-    -- by a later run. Done explicitly, not with FINAL — ClickHouse Cloud's
-    -- SharedMergeTree rejects FINAL, and this is also correct between background
-    -- merges and regardless of the table's engine.
+    -- by a later run. Done explicitly, not with FINAL — no merge is paid at
+    -- read time, and this is correct between background merges and regardless
+    -- of the table's engine.
     events AS (
         SELECT icao24, callsign, kind, started_at, ended_at, magnitude, lon, lat, alt_m, points, event_id
         FROM ${eventsTable}

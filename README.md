@@ -50,7 +50,8 @@ fails if that stripping ever stops matching (`packages/agent/src/prompt.ts`).
 A Trigger.dev task polls the OpenSky REST API every 60 s and ingests every
 aircraft aloft over CONUS into ClickHouse: `states` (append-only history,
 ordered for trajectory reads), `states_latest` (materialized latest position
-per aircraft) and `traffic_density` (materialized geohash-5 × minute counts).
+per aircraft) and `traffic_density` (materialized geohash-5 × minute counts,
+read by the TrafficDensity heatmap).
 
 ### Historical — 66M flights worldwide, 2019-01 → 2021-06
 
@@ -98,19 +99,23 @@ Rebuild standalone with `bun run build:route-stats`, `build:monthly-stats`,
 
 ## The agent's vocabulary
 
-The component library is closed — these nine are everything the agent can draw
-(`packages/ui/src/openui/library.ts`):
+The component library is closed — these thirteen are everything the agent can
+draw (`packages/ui/src/openui/library.ts`):
 
 | Component | What it shows |
 | --- | --- |
 | `Stack` / `TextContent` | Layout and in-layout prose |
 | `StatStrip` | Pre-formatted headline KPIs |
+| `ScanBadge` | Provenance line for a ranked answer: rows scanned, query time, engine — copied verbatim from the tool result |
 | `Table` | Rows from a named source (`top-routes`, `dead-routes`, `flights-timeline`, …) |
 | `Livemap` | Live radar: current State Vectors, click a plane to ask about it |
 | `Routemap` | The historical route network as volume-weighted arcs; `month` snapshots one month, `timeline` animates all 30 |
+| `Trajectory` | One aircraft's flown path with an altitude profile, detected events (orbits, climbs/descents, sharp turns) marked on both |
 | `TrendChart` | Flight volume over time — the collapse curve, with dated event markers |
 | `AirlineTrends` | Monthly volume per airline; `indexed` normalises each to its 2019 level |
 | `FlightSwarm` | One or two real days replayed as moving dots on a shared clock |
+| `AnomalyCards` | The ranked anomalies from `findAnomalies` as clickable cards; clicking one asks for that aircraft's Trajectory |
+| `TrafficDensity` | Where live traffic concentrates, as a heatmap over the `traffic_density` geohash-5 × minute counts |
 
 ### How the Routemap timeline works
 

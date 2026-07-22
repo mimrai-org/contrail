@@ -11,6 +11,7 @@
     "deploy": "trigger deploy",
     "ingest:start": "bun run scripts/start-ingest.ts",
     "ingest:stop": "bun run scripts/stop-ingest.ts",
+    "ingest:resume": "bun run scripts/resume-ingest.ts",
     "detect:events": "bun run scripts/detect-events.ts",
     "test": "bun test",
     "lint": "eslint . --max-warnings 0",

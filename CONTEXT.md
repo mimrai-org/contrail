@@ -105,3 +105,17 @@ _Avoid_: function, command, action
 
 **Parameters, not datasets**:
 The rule governing every Component prop. The agent emits the _parameters_ of a query (bounding box, window, limit, source); the Component fetches its own rows from the web read API. Every prop value is a token the model types, so data never travels through the model.
+
+### Conversations
+
+**Conversation**:
+A chat thread as the user sees and manages it: the full message transcript, its title, its owning Visitor, its timestamps. The unit the sidebar lists, continues and deletes. Contrail owns it — Trigger.dev never exposes the transcript.
+_Avoid_: session storage, chat history (as an entity), thread
+
+**Session**:
+The Trigger.dev durable primitive backing a Conversation: the paired `.in`/`.out` streams plus the runs that serve them, keyed by the Conversation's id. It survives refreshes, crashes and idle gaps and rebuilds the model's context on its own; it does not hold the user-visible transcript. Pure transport — never shown to the user.
+_Avoid_: conversation (for the primitive), session storage (for the transcript)
+
+**Visitor**:
+An anonymous browser identity minted by the server into a long-lived cookie. Owns Conversations; Contrail has no accounts.
+_Avoid_: user, account

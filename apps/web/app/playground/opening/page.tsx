@@ -10,5 +10,5 @@ export const metadata: Metadata = {
 
 /** Audition page for the same component the home page ships. */
 export default function OpeningPage() {
-  return <Opening />;
+  return <Opening visitorId="playground" />;
 }

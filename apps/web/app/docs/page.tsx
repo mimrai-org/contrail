@@ -143,6 +143,7 @@ export default function DocsPage() {
               contrail-agent (chat.agent, packages/jobs)
                 │  system prompt + component spec   packages/agent
                 │  tools → @repo/db → ClickHouse    (aggregates only)
+                │  lifecycle hooks → @repo/chat-store → Postgres (transcripts)
                 ▼
               answer streams as prose + OpenUI Lang
                 ▼
@@ -241,7 +242,34 @@ export default function DocsPage() {
           ))}
         </ItemGroup>
 
-        <SectionTitle index="05">The opening</SectionTitle>
+        <SectionTitle index="05">Conversations</SectionTitle>
+        <div className="mt-4 space-y-4 leading-relaxed text-neutral-400">
+          <p>
+            Every chat is a Conversation: it has a URL
+            (<code className="text-neutral-200">/chat/[id]</code>), lives in the sidebar, and
+            survives a refresh even mid-answer. Chat state is the OLTP side of
+            the project — transcripts, titles and per-chat session state in{" "}
+            <strong className="text-neutral-200">Postgres</strong> (ClickHouse Cloud managed,
+            behind Drizzle), written from the agent&apos;s lifecycle hooks: the
+            user message is durable <em>before</em> the first chunk streams, and
+            the assistant reply lands with the stream&apos;s resume cursor in
+            one transaction. Identity is a single anonymous httpOnly cookie —
+            no accounts.
+          </p>
+          <p>
+            Reload while the agent is answering and the transport reconnects to
+            the durable Session&apos;s output stream, skipping chunks the
+            browser already applied — the answer keeps streaming where it was.
+            Come back a day later and a continuation run rebuilds the
+            model&apos;s context from Trigger.dev&apos;s internal snapshot; the
+            database only feeds the UI, never the model. Open the same chat in
+            two tabs and the second goes read-only with live updates. Deleting
+            a conversation removes its rows and closes the Session, stopping
+            any in-flight generation first.
+          </p>
+        </div>
+
+        <SectionTitle index="06">The opening</SectionTitle>
         <p className="mt-4 leading-relaxed text-neutral-400">
           The landing is a software-rendered ASCII scene — no WebGL, no model
           files. A hand-rolled rasteriser projects a ~700-triangle procedural
@@ -252,7 +280,7 @@ export default function DocsPage() {
           agent. The title is set in Geist Pixel to match.
         </p>
 
-        <SectionTitle index="06">Built on the new shadcn/ui set</SectionTitle>
+        <SectionTitle index="07">Built on the new shadcn/ui set</SectionTitle>
         <p className="mt-4 leading-relaxed text-neutral-400">
           The interface leans on the components shadcn/ui shipped recently —
           not as a checklist, but where each one is the right tool:
@@ -279,7 +307,7 @@ export default function DocsPage() {
           </KbdGroup>
         </p>
 
-        <SectionTitle index="07">Honesty notes</SectionTitle>
+        <SectionTitle index="08">Honesty notes</SectionTitle>
         <ul className="mt-4 list-disc space-y-2 pl-5 leading-relaxed text-neutral-400">
           <li>
             FlightSwarm dots are <strong className="text-neutral-200">interpolated</strong>{" "}

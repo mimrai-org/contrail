@@ -32,6 +32,7 @@ const SUGGESTIONS = [
   "What's flying over Florida right now?",
   "Show me the busiest routes today",
   "Track the highest aircraft in the sky",
+  "Compare the best and worst moments of the COVID era",
 ];
 
 /**

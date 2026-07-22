@@ -11,7 +11,6 @@ import {
   ArrowUpIcon,
   CheckIcon,
   CopyIcon,
-  PlusIcon,
   SquareIcon,
   XIcon,
 } from "lucide-react";
@@ -65,6 +64,7 @@ const SUGGESTIONS = [
   "What's flying over Florida right now?",
   "Show me the busiest routes today",
   "Track the highest aircraft in the sky",
+  "Compare the best and worst moments of the COVID era",
 ];
 
 /**
@@ -275,16 +275,6 @@ function Composer({
           className="min-h-11 resize-none px-4 pt-3"
         />
         <InputGroupAddon align="block-end" className="px-2.5 pb-2">
-          <InputGroupButton
-            size="icon-sm"
-            variant="ghost"
-            className="rounded-full"
-            aria-label="New chat"
-            // A fresh chat id is minted per page load, so a reload is a new chat.
-            onClick={() => window.location.reload()}
-          >
-            <PlusIcon />
-          </InputGroupButton>
           <span className="flex-1" />
           {busy ? (
             <InputGroupButton

@@ -12,6 +12,15 @@ export interface QueryState<T> {
    * `error`: the query ran, there was simply nothing there.
    */
   notice: string | null;
+  /**
+   * Everything the endpoint returned beside `rows` and `notice`.
+   *
+   * Some reads resolve part of their own parameters — `/api/trajectory` in
+   * segment mode picks the interval itself — and the caller cannot narrate,
+   * or chain a second read off, a window it was never told. Untyped here
+   * because the shape belongs to each endpoint; callers narrow it.
+   */
+  meta: Record<string, unknown> | null;
 }
 
 /**
@@ -24,22 +33,35 @@ export interface QueryState<T> {
  *
  * `params` is serialised into the key, so a component re-fetches when the
  * agent emits a new set of parameters and not otherwise.
+ *
+ * Pass `null` for `params` when the parameters are not known yet — a read that
+ * depends on another read's result. The hook stays in its loading state and
+ * fires nothing, rather than making the caller invent placeholder parameters
+ * and then discard the answer.
  */
 export function useQuery<T>(
   path: string,
-  params: Record<string, unknown>,
+  params: Record<string, unknown> | null,
 ): QueryState<T> {
-  const key = JSON.stringify(params);
+  const key = params == null ? null : JSON.stringify(params);
   const [state, setState] = useState<QueryState<T>>({
     rows: null,
     error: null,
     loading: true,
     notice: null,
+    meta: null,
   });
 
   useEffect(() => {
+    if (key == null) return;
     const controller = new AbortController();
-    setState({ rows: null, error: null, loading: true, notice: null });
+    setState({
+      rows: null,
+      error: null,
+      loading: true,
+      notice: null,
+      meta: null,
+    });
 
     fetch(path, {
       method: "POST",
@@ -49,14 +71,18 @@ export function useQuery<T>(
     })
       .then(async (res) => {
         if (!res.ok) throw new Error(await res.text());
-        return (await res.json()) as { rows: T[]; notice?: string | null };
+        return (await res.json()) as {
+          rows: T[];
+          notice?: string | null;
+        } & Record<string, unknown>;
       })
-      .then((body) =>
+      .then(({ rows, notice, ...meta }) =>
         setState({
-          rows: body.rows,
+          rows,
           error: null,
           loading: false,
-          notice: body.notice ?? null,
+          notice: notice ?? null,
+          meta,
         }),
       )
       .catch((error: unknown) => {
@@ -68,6 +94,7 @@ export function useQuery<T>(
           error: error instanceof Error ? error.message : String(error),
           loading: false,
           notice: null,
+          meta: null,
         });
       });
 

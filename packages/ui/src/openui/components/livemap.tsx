@@ -106,7 +106,16 @@ export function Livemap({ props }: ComponentRenderProps<LivemapProps>) {
     const feature = event.features?.[0];
     if (!feature) return;
     const callsign = feature.properties?.callsign as string | undefined;
-    if (callsign) triggerAction(`Tell me about flight ${callsign}.`);
+    const icao24 = feature.properties?.icao24 as string | undefined;
+    if (!callsign || !icao24) return;
+    // The address travels with the click. A Trajectory is addressed by icao24,
+    // and nothing in the agent's tools maps a callsign to one — the anomaly
+    // tools happen to return both, which used to make an events lookup the
+    // accidental price of drawing a path (ADR-0009). Handing over what the map
+    // already knows makes a click a zero-tool turn.
+    triggerAction(
+      `Show the trajectory of flight ${callsign} (icao24 ${icao24}) for its current flight.`,
+    );
   };
 
   const token = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;

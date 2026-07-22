@@ -67,7 +67,10 @@ export const stack = defineComponent({
     children: z
       .array(z.unknown())
       .describe("References to the child statements, in display order"),
-    gap: z.enum(["sm", "md", "lg"]).nullish().describe("Spacing between children"),
+    gap: z
+      .enum(["sm", "md", "lg"])
+      .nullish()
+      .describe("Spacing between children"),
   }),
   component: Stack,
 });
@@ -80,8 +83,12 @@ export const statStrip = defineComponent({
     stats: z
       .array(
         z.object({
-          label: z.string().describe("Short uppercase label, e.g. 'Aircraft aloft'"),
-          value: z.string().describe("Pre-formatted value, e.g. '4,812' or '31,000 ft'"),
+          label: z
+            .string()
+            .describe("Short uppercase label, e.g. 'Aircraft aloft'"),
+          value: z
+            .string()
+            .describe("Pre-formatted value, e.g. '4,812' or '31,000 ft'"),
           hint: z.string().nullish().describe("Optional sub-label for context"),
         }),
       )
@@ -198,7 +205,7 @@ export const routemap = defineComponent({
 export const trajectory = defineComponent({
   name: "Trajectory",
   description:
-    "One aircraft's flown path over an interval, drawn on a map with an altitude-against-time profile beneath it, and the detected events (orbits, sustained climbs or descents, sharp turns) marked on both. Use when the question is about what a single aircraft did — not for traffic over a region, which is Livemap.",
+    "One aircraft's flown path, drawn on a map with an altitude-against-time profile beneath it, and any detected events (orbits, sustained climbs or descents, sharp turns) marked on both. It fetches the path itself from the aircraft's address — it needs no events and no prior tool call. Give it either `segment: 'current-flight'` or an explicit from/to. Use when the question is about what a single aircraft did — not for traffic over a region, which is Livemap.",
   props: z.object({
     title: z.string().describe("Short caption, e.g. 'N802E over the Gulf'"),
     icao24: z
@@ -206,14 +213,24 @@ export const trajectory = defineComponent({
       .describe(
         "The aircraft's 24-bit transponder address as 6 hex characters, e.g. 'aae9af'. Not a callsign.",
       ),
+    segment: z
+      .literal("current-flight")
+      .nullish()
+      .describe(
+        "Draw the aircraft's current flight — the component resolves where that flight began and ended from the observations themselves. Use this whenever the question is about an aircraft aloft now, or when someone picks one off a Livemap. Mutually exclusive with from/to.",
+      ),
     from: z
       .string()
+      .nullish()
       .describe(
-        "Start of the interval as an ISO 8601 UTC timestamp, e.g. '2026-07-20T13:00:00Z'. Required — a path has no default interval.",
+        "Start of the interval as an ISO 8601 UTC timestamp, e.g. '2026-07-20T13:00:00Z'. Required unless `segment` is given — a path has no default interval.",
       ),
     to: z
       .string()
-      .describe("End of the interval as an ISO 8601 UTC timestamp. Required."),
+      .nullish()
+      .describe(
+        "End of the interval as an ISO 8601 UTC timestamp. Required unless `segment` is given.",
+      ),
     highlight: z
       .enum(TRAJECTORY_EVENT_KINDS)
       .nullish()
@@ -229,7 +246,9 @@ export const trendChart = defineComponent({
   description:
     "Flight volume over time (2019-01 to 2021-06) as an area chart — the COVID collapse curve. The points come from a pre-aggregated timeline; you never type them. Use for any question about how traffic changed over time.",
   props: z.object({
-    title: z.string().describe("Short caption, e.g. 'Daily flights through the pandemic'"),
+    title: z
+      .string()
+      .describe("Short caption, e.g. 'Daily flights through the pandemic'"),
     granularity: z
       .enum(["day", "month"])
       .nullish()
@@ -296,14 +315,18 @@ export const airlineTrends = defineComponent({
   description:
     "Monthly flight volume for the busiest airlines (three-letter callsign prefixes like SWA, DAL, RYR), one line per airline. Set indexed to normalise each airline to its 2019 average (100 = pre-COVID level) — the view that answers who weathered COVID best.",
   props: z.object({
-    title: z.string().describe("Short caption, e.g. 'How the majors weathered COVID'"),
+    title: z
+      .string()
+      .describe("Short caption, e.g. 'How the majors weathered COVID'"),
     top: z
       .number()
       .int()
       .min(1)
       .max(8)
       .nullish()
-      .describe("How many airlines to draw. Defaults to 5; more than 8 is unreadable."),
+      .describe(
+        "How many airlines to draw. Defaults to 5; more than 8 is unreadable.",
+      ),
     indexed: z
       .boolean()
       .nullish()
@@ -329,27 +352,45 @@ export const anomalyCards = defineComponent({
           callsign: z
             .string()
             .nullish()
-            .describe("The event's `callsign`; omit or null if the tool returned none."),
+            .describe(
+              "The event's `callsign`; omit or null if the tool returned none.",
+            ),
           icao24: z
             .string()
-            .describe("The event's `icao24` — 6 hex chars, the identity the card falls back to."),
+            .describe(
+              "The event's `icao24` — 6 hex chars, the identity the card falls back to.",
+            ),
           kind: z.enum(ANOMALY_KINDS).describe("The event's `kind`."),
           timesTypical: z
             .number()
-            .describe("The event's `timesTypical` — shown as '3.0× typical'. Within-kind only."),
+            .describe(
+              "The event's `timesTypical` — shown as '3.0× typical'. Within-kind only.",
+            ),
           percentile: z
             .number()
-            .describe("The event's `percentile` as returned, a 0..1 share. The card phrases it."),
-          startedAt: z.string().describe("The event's `startedAt`, ISO 8601 UTC."),
-          endedAt: z.string().describe("The event's `endedAt`, ISO 8601 UTC. With startedAt it makes the duration."),
+            .describe(
+              "The event's `percentile` as returned, a 0..1 share. The card phrases it.",
+            ),
+          startedAt: z
+            .string()
+            .describe("The event's `startedAt`, ISO 8601 UTC."),
+          endedAt: z
+            .string()
+            .describe(
+              "The event's `endedAt`, ISO 8601 UTC. With startedAt it makes the duration.",
+            ),
           registration: z
             .string()
             .nullish()
-            .describe("The event's `registration` line verbatim if present (e.g. the US military block); a registration fact, never an operation."),
+            .describe(
+              "The event's `registration` line verbatim if present (e.g. the US military block); a registration fact, never an operation.",
+            ),
         }),
       )
       .min(1)
-      .describe("The ranked events to show as cards, strongest first, straight from findAnomalies."),
+      .describe(
+        "The ranked events to show as cards, strongest first, straight from findAnomalies.",
+      ),
   }),
   component: AnomalyCards,
 });

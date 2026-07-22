@@ -24,7 +24,7 @@ import { describeWindowOverlap } from "./window-check";
  */
 export const getFlightTimeline = tool({
   description:
-    "The detected events on one aircraft over an interval, in time order, with summary stats. Use after findAnomalies to see what else the same aircraft did, or when the user asks about a specific aircraft. Does not return the flown path — emit a Trajectory component to show that.",
+    "The detected events on one aircraft over an interval, in time order, with summary stats. Use after findAnomalies to see what else the same aircraft did, or when the user asks what was unusual about a specific aircraft. Not a way to look an aircraft up: it answers only what an aircraft you already have the address for did unusually. Does not return the flown path — emit a Trajectory component to show that, which needs no result from here.",
   inputSchema: z.object({
     icao24: z
       .string()

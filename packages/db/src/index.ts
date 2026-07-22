@@ -26,6 +26,16 @@ export {
   type TrajectoryResult,
 } from "./queries/trajectory";
 export {
+  queryFlightSegment,
+  describeFlightSegment,
+  AIRBORNE_RECENCY_SECONDS,
+  COVERAGE_BBOX,
+  EDGE_PROXIMITY_DEGREES,
+  type FlightSegment,
+  type SegmentStartCause,
+  type SegmentEndCause,
+} from "./queries/flight-segment";
+export {
   EVENT_KINDS,
   MAGNITUDE_UNITS,
   type EventKind,

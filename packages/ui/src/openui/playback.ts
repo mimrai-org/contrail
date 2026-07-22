@@ -211,6 +211,39 @@ function curveBearing(path: readonly PathPoint[], index: number, u: number): num
 }
 
 /**
+ * The aircraft's barometric altitude (metres, MSL) at `clock`.
+ *
+ * The vertical companion to `interpolatePosition`: it lifts the marker and the
+ * chase camera to the same height the elevated path is drawn at, so the plane
+ * rides its own ribbon rather than floating above or below it. Nulls are
+ * bridged in time and the ends held flat — the identical rule `elevatedCurve`
+ * uses for the line, kept in step by sharing nothing but that description.
+ *
+ * `null` only when the path carries no altitude at all; a coverage-gated track
+ * (the only kind that reaches altitude mode) always has some, so in practice
+ * this returns a number wherever the marker exists.
+ */
+export function interpolateAltitude(
+  path: readonly { ts: number; baro_altitude: number | null }[],
+  clock: number,
+): number | null {
+  let prev: { ts: number; alt: number } | null = null;
+  for (const row of path) {
+    if (row.baro_altitude == null) continue;
+    const here = { ts: row.ts, alt: row.baro_altitude };
+    if (row.ts === clock) return here.alt;
+    if (row.ts > clock) {
+      if (!prev) return here.alt; // before the first known reading: hold flat
+      const span = here.ts - prev.ts;
+      return span > 0 ? prev.alt + (here.alt - prev.alt) * ((clock - prev.ts) / span) : prev.alt;
+    }
+    prev = here;
+  }
+  // After the last known reading (or none at all).
+  return prev ? prev.alt : null;
+}
+
+/**
  * Whether an Event is happening at `clock`.
  *
  * Half-open on the right so that back-to-back Events never both read as live,

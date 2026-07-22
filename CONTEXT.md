@@ -14,6 +14,10 @@ _Avoid_: trip, journey, historical flight
 The position and kinematics of an aircraft at one instant: coordinates, altitude, velocity, heading. The unit of trajectories, replays and radar.
 _Avoid_: ping, point, position
 
+**Flight Segment**:
+One continuous airborne run of a _live_ aircraft, derived from its State Vectors — the closest thing the live layer has to a Flight, and explicitly not one. A Flight comes from the frozen `flights` archive with named airports; a Flight Segment is reconstructed at read time by splitting `states` at `on_ground` transitions and at gaps over 120 s, and it is the answer to "show me this flight" for anything aloft now. Each end carries its own _cause_ (`takeoff`/`landing` when a transition was observed, otherwise `entered-coverage`/`left-coverage`, `coverage-gap`, `retention-start` or `airborne`), because only two of those are a real departure or arrival and the rest must not be narrated as one (ADR-0009).
+_Avoid_: flight (bare), leg, trip
+
 **Live Poll**:
 The periodic capture of the current State Vectors over the Bounding Box via the OpenSky API.
 _Avoid_: scraping, sync
@@ -36,11 +40,11 @@ _Avoid_: carrier, operator (as data terms)
 ### Events
 
 **Event**:
-A kinematic *fact* a detector found in an aircraft's State Vectors — an orbit, a sustained abnormal climb/descent, or a sharp turn — with the interval, location and magnitude it occurred at. It says the aircraft *did* something, measured against a stated threshold; it does not say the thing was unusual. The three kinds are `orbit`, `vertical_rate`, `sharp_turn`. An Event is an *interval*, so it can begin before or end after the window it is drawn in (`queryFlightEvents` matches on overlap, not containment).
+A kinematic _fact_ a detector found in an aircraft's State Vectors — an orbit, a sustained abnormal climb/descent, or a sharp turn — with the interval, location and magnitude it occurred at. It says the aircraft _did_ something, measured against a stated threshold; it does not say the thing was unusual. The three kinds are `orbit`, `vertical_rate`, `sharp_turn`. An Event is an _interval_, so it can begin before or end after the window it is drawn in (`queryFlightEvents` matches on overlap, not containment).
 _Avoid_: anomaly (an Event is not yet ranked), incident, alert
 
 **Anomaly**:
-An Event *ranked* against the aircraft observed alongside it in the same interval — its percentile and "×typical" among peers. Rarity is the added claim; it needs the peer population, so only `find-anomalies` / `queryAnomalyRanking` can make it, and never across kinds (an orbit and a sharp turn are not comparable). The Trajectory Component shows Events, never Anomalies.
+An Event _ranked_ against the aircraft observed alongside it in the same interval — its percentile and "×typical" among peers. Rarity is the added claim; it needs the peer population, so only `find-anomalies` / `queryAnomalyRanking` can make it, and never across kinds (an orbit and a sharp turn are not comparable). The Trajectory Component shows Events, never Anomalies.
 _Avoid_: event (drop the comparative claim), outlier
 
 **Representative point**:
@@ -74,8 +78,16 @@ The most recent State Vector of an aircraft as presented by the Livemap.
 _Avoid_: airplane (in the contract), aircraft
 
 **Trajectory**:
-Component drawing one aircraft's flown path from its observed State Vectors, with the altitude profile and detected Events marked on both. The vertices are observed; the path between them is drawn.
+Component drawing one aircraft's flown path from its observed State Vectors, with the altitude profile and detected Events marked on both. The vertices are observed; the path between them is drawn. It needs only an aircraft address and a window — never Events, which it fetches separately and non-fatally. The window is either an explicit interval or `segment: "current-flight"`, which resolves the aircraft's Flight Segment server-side and reports the two boundary causes with it (ADR-0009). In cinematic mode that drawn path also carries a _drawn altitude_ — the path rises to true `baro_altitude` when coverage clears the gate, and falls back to a flat ground-draped track when it does not (ADR-0008).
 _Avoid_: track, route, flight path
+
+**Aircraft Marker**:
+The aircraft the Trajectory draws at playback time _t_: an interpolated position on the drawn curve, its tangent bearing, and — when altitude mode is engaged — its drawn altitude. Explicitly _not_ a State Vector and therefore not a Plane: a Plane is an observed datum, an Aircraft Marker is a point on a curve that is only observed where it happens to land on a vertex. The distinction is the same observed/drawn line the Trajectory keeps everywhere else.
+_Avoid_: marker (bare — the map also carries Event markers and the profile chart its own), plane, symbol
+
+**Kinematic Class**:
+How an aircraft _flies_, as read off its own State Vectors — `jetlike`, `midrange` or `lightlike` — and the only basis on which the Aircraft Marker varies its shape. Classified once per track from the p90 of `velocity` (with `baro_altitude` where populated), never per frame, so the class describes the aircraft rather than the moment. It is emphatically **not** an aircraft type, category or wake class: `states` carries no `typecode`, so a shape that claimed one would be inventing it. The `-like` suffix is load-bearing — it carries the hedge into every place the value is named.
+_Avoid_: aircraft type, typecode, wake category, size class, heavy/medium/light
 
 **TrendChart**:
 Component drawing flight volume over time (day or month granularity) — the COVID collapse curve. Its markers pin well-known dated events; they pair with the curve, never assert causes.
@@ -88,8 +100,8 @@ Component replaying one or two real days as moving dots, each Flight interpolate
 _Avoid_: simulation, particles, radar replay
 
 **Tool**:
-A server-side capability the model calls in order to *reason* — it returns small aggregates, never rows. Distinct from an OpenUI `toolProvider` fetcher, which is client-side and resolves a Component's parameters into rows. Always say which is meant.
+A server-side capability the model calls in order to _reason_ — it returns small aggregates, never rows. Distinct from an OpenUI `toolProvider` fetcher, which is client-side and resolves a Component's parameters into rows. Always say which is meant.
 _Avoid_: function, command, action
 
 **Parameters, not datasets**:
-The rule governing every Component prop. The agent emits the *parameters* of a query (bounding box, window, limit, source); the Component fetches its own rows from the web read API. Every prop value is a token the model types, so data never travels through the model.
+The rule governing every Component prop. The agent emits the _parameters_ of a query (bounding box, window, limit, source); the Component fetches its own rows from the web read API. Every prop value is a token the model types, so data never travels through the model.

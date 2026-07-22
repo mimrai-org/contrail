@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { interpolatePosition } from "@repo/ui/openui/playback";
+import { interpolateAltitude, interpolatePosition } from "@repo/ui/openui/playback";
 import {
   curveCoordinates,
   curvePointAt,
   curveSpanCoordinates,
+  elevatedCurve,
+  ELEVATION_SAMPLES,
+  type ElevationPoint,
 } from "@repo/ui/openui/spline";
 
 /**
@@ -154,6 +157,95 @@ describe("an Event's lit span is a subset of the drawn curve", () => {
     expect(curveSpanCoordinates([{ ts: 50, lon: 1, lat: 2 }], 0, 100)).toEqual([[1, 2]]);
     // A single vector outside the window contributes nothing to light.
     expect(curveSpanCoordinates([{ ts: 500, lon: 1, lat: 2 }], 0, 100)).toEqual([]);
+  });
+});
+
+describe("elevatedCurve lifts the path to altitude, honestly", () => {
+  const CLIMB: ElevationPoint[] = [
+    { ts: 0, lon: 0, lat: 0, alt: 1000 },
+    { ts: 60, lon: 1, lat: 0, alt: 2000 },
+    { ts: 120, lon: 2, lat: 0, alt: 3000 },
+    { ts: 180, lon: 3, lat: 0, alt: 4000 },
+  ];
+
+  test("geometry is exactly the flat drawn curve — one ribbon, two heights", () => {
+    // The elevated ribbon and the ground track must never diverge in plan view.
+    expect(elevatedCurve(CLIMB).coordinates).toEqual(curveCoordinates(CLIMB));
+  });
+
+  test("z grid spans the true altitude range and climbs monotonically", () => {
+    const { zSamples } = elevatedCurve(CLIMB);
+    expect(zSamples).toHaveLength(ELEVATION_SAMPLES);
+    expect(zSamples[0]).toBeCloseTo(1000, 5);
+    expect(zSamples[zSamples.length - 1]).toBeCloseTo(4000, 5);
+    for (let i = 1; i < zSamples.length; i += 1) {
+      expect(zSamples[i]!).toBeGreaterThanOrEqual(zSamples[i - 1]! - 1e-6);
+    }
+  });
+
+  test("every z sample is a finite number — at-interpolated throws otherwise", () => {
+    // Even with a null in the middle, the grid must carry no null/NaN.
+    const withHole: ElevationPoint[] = [
+      { ts: 0, lon: 0, lat: 0, alt: 1000 },
+      { ts: 60, lon: 1, lat: 0, alt: null },
+      { ts: 120, lon: 2, lat: 0, alt: 3000 },
+      { ts: 180, lon: 3, lat: 0, alt: 3200 },
+    ];
+    for (const z of elevatedCurve(withHole).zSamples) expect(Number.isFinite(z)).toBe(true);
+  });
+
+  test("coverage is the non-null altitude fraction the gate reads", () => {
+    expect(elevatedCurve(CLIMB).coverage).toBe(1);
+    const half: ElevationPoint[] = [
+      { ts: 0, lon: 0, lat: 0, alt: 1000 },
+      { ts: 60, lon: 1, lat: 0, alt: null },
+      { ts: 120, lon: 2, lat: 0, alt: 3000 },
+      { ts: 180, lon: 3, lat: 0, alt: null },
+    ];
+    expect(elevatedCurve(half).coverage).toBe(0.5);
+  });
+
+  test("an all-null path reports zero coverage and never leaves the ground", () => {
+    const grounded: ElevationPoint[] = [
+      { ts: 0, lon: 0, lat: 0, alt: null },
+      { ts: 60, lon: 1, lat: 0, alt: null },
+      { ts: 120, lon: 2, lat: 0, alt: null },
+    ];
+    const result = elevatedCurve(grounded);
+    expect(result.coverage).toBe(0);
+    expect(result.zSamples.every((z) => z === 0)).toBe(true);
+  });
+});
+
+describe("interpolateAltitude keeps the plane on its ribbon", () => {
+  const ROWS = [
+    { ts: 0, baro_altitude: 1000 },
+    { ts: 60, baro_altitude: 2000 },
+    { ts: 120, baro_altitude: null },
+    { ts: 180, baro_altitude: 4000 },
+  ];
+
+  test("at a known reading it returns that altitude", () => {
+    expect(interpolateAltitude(ROWS, 60)).toBe(2000);
+  });
+
+  test("between readings it interpolates linearly", () => {
+    expect(interpolateAltitude(ROWS, 30)).toBeCloseTo(1500, 6);
+  });
+
+  test("it bridges a null by spanning the surrounding known readings", () => {
+    // 90 s sits between the 60 s (2000) and 180 s (4000) known readings, the
+    // 120 s null skipped — a quarter of the way across, so 2500.
+    expect(interpolateAltitude(ROWS, 90)).toBeCloseTo(2500, 6);
+  });
+
+  test("before the first and after the last known reading it holds flat", () => {
+    expect(interpolateAltitude(ROWS, -10)).toBe(1000);
+    expect(interpolateAltitude(ROWS, 999)).toBe(4000);
+  });
+
+  test("a path with no altitude at all is null, not a fabricated height", () => {
+    expect(interpolateAltitude([{ ts: 0, baro_altitude: null }], 0)).toBeNull();
   });
 });
 

@@ -81,6 +81,28 @@ function formatPercentile(percentile: number): string {
 }
 
 /**
+ * How much of the flight either side of the Event the replay should show, in
+ * seconds.
+ *
+ * An Event drawn edge to edge has no run-in and no run-out, and a manoeuvre
+ * with nothing before it cannot be read as a departure from anything. Five
+ * minutes is roughly a dozen polls — enough path to see what the aircraft was
+ * doing beforehand, short enough that the Event still dominates the frame.
+ */
+const REPLAY_PADDING_SECONDS = 5 * 60;
+
+/** ISO 8601 shifted by `seconds`; null when the timestamp has not streamed in yet. */
+function shiftIso(
+  iso: string | null | undefined,
+  seconds: number,
+): string | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms + seconds * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+/**
  * The ranked entry point of the investigation workspace: instead of the agent
  * naming one anomaly, it lays several out as cards and the reader picks. Each
  * card carries the numbers `findAnomalies` already reasoned about — this is a
@@ -92,7 +114,9 @@ function formatPercentile(percentile: number): string {
  * agent answers a single-aircraft "replay" with a `Trajectory`, which is how a
  * click becomes a path.
  */
-export function AnomalyCards({ props }: ComponentRenderProps<AnomalyCardsProps>) {
+export function AnomalyCards({
+  props,
+}: ComponentRenderProps<AnomalyCardsProps>) {
   const triggerAction = useTriggerAction();
   const events = props.events ?? [];
   if (events.length === 0) return null;
@@ -111,7 +135,9 @@ export function AnomalyCards({ props }: ComponentRenderProps<AnomalyCardsProps>)
         {events.map((event, i) => {
           const identity = event.callsign?.trim() || event.icao24 || null;
           const label = identity ?? "…";
-          const kindLabel = event.kind ? (KIND_LABEL[event.kind] ?? event.kind) : null;
+          const kindLabel = event.kind
+            ? (KIND_LABEL[event.kind] ?? event.kind)
+            : null;
           const timesTypical =
             typeof event.timesTypical === "number" &&
             Number.isFinite(event.timesTypical)
@@ -123,17 +149,28 @@ export function AnomalyCards({ props }: ComponentRenderProps<AnomalyCardsProps>)
               ? event.percentile
               : null;
           const duration = formatDuration(event.startedAt, event.endedAt);
+          // Everything the replay needs, travelling with the click. The card
+          // already holds the address and the Event's interval; without them
+          // the agent had to re-derive both from an events tool, which is the
+          // coupling ADR-0009 removed from the Livemap. Unlike a Livemap click
+          // this asks for an interval rather than the current flight — the
+          // Event is a past moment, not necessarily this aircraft's last one.
+          const replayFrom = shiftIso(event.startedAt, -REPLAY_PADDING_SECONDS);
+          const replayTo = shiftIso(event.endedAt, REPLAY_PADDING_SECONDS);
+          const replayable =
+            event.icao24 != null && replayFrom != null && replayTo != null;
           return (
             <button
               key={`${event.icao24 ?? "?"}-${event.startedAt ?? i}`}
               type="button"
-              // Nothing to open until we know which aircraft this is; the card
-              // may still be streaming its identity in.
-              disabled={identity === null}
+              // Nothing to open until we know which aircraft this is and when;
+              // the card may still be streaming those fields in.
+              disabled={!replayable}
               onClick={() =>
-                identity &&
+                replayable &&
                 triggerAction(
-                  `Replay ${identity}'s ${(kindLabel ?? "manoeuvre").toLowerCase()} — show its trajectory.`,
+                  `Replay ${identity}'s ${(kindLabel ?? "manoeuvre").toLowerCase()} — ` +
+                    `show the trajectory of icao24 ${event.icao24} from ${replayFrom} to ${replayTo}.`,
                 )
               }
               className={cn(
@@ -148,7 +185,9 @@ export function AnomalyCards({ props }: ComponentRenderProps<AnomalyCardsProps>)
                 {kindLabel ? (
                   <Badge
                     variant="outline"
-                    style={event.kind ? { color: KIND_COLOR[event.kind] } : undefined}
+                    style={
+                      event.kind ? { color: KIND_COLOR[event.kind] } : undefined
+                    }
                   >
                     {kindLabel}
                   </Badge>
@@ -179,8 +218,8 @@ export function AnomalyCards({ props }: ComponentRenderProps<AnomalyCardsProps>)
 
               {percentile !== null ? (
                 <div className="text-muted-foreground mt-1 text-xs">
-                  {formatPercentile(percentile)} · among aircraft observed in this
-                  window
+                  {formatPercentile(percentile)} · among aircraft observed in
+                  this window
                 </div>
               ) : null}
             </button>

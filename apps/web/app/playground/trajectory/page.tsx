@@ -46,6 +46,18 @@ export default function TrajectoryConcept() {
       </header>
 
       <div className="mt-10 flex flex-col gap-12">
+        <Case label="TEMP · SCARY81 (altitude mode)">
+          <Trajectory
+            props={{
+              title: "SCARY81 altitude repro",
+              icao24: "ae13f7",
+              from: "2026-07-22T14:00:00Z",
+              to: "2026-07-22T16:00:00Z",
+            }}
+            renderNode={NO_CHILDREN}
+          />
+        </Case>
+
         <Case label="Orbiter · all kinds">
           <Trajectory
             props={{

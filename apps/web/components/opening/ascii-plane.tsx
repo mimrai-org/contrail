@@ -18,7 +18,7 @@ import {
 
 /** Cell size adapts to the viewport: finer glyphs on narrow screens give the
  *  aircraft enough cells to resolve; desktop keeps a calmer grain. */
-const fontSizeFor = (w: number) => (w < 480 ? 6 : w < 900 ? 7 : 8);
+const fontSizeFor = (w: number) => (w < 480 ? 6 : w < 900 ? 8 : 9);
 /** Cells brighter than this render in the accent colour (amber). */
 const HOT = 0.99;
 const CAM_DIST = 18;

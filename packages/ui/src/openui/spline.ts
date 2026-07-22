@@ -36,6 +36,12 @@ export interface TimedLonLat extends LonLat {
   ts: number;
 }
 
+/** A timed point that may also carry a barometric altitude (metres, or null). */
+export interface ElevationPoint extends TimedLonLat {
+  /** null = the State Vector reported no altitude; ~8% of the Window. */
+  alt: number | null;
+}
+
 /** 0.5 = centripetal. 0 would be uniform, 1 chordal; both overshoot here. */
 const ALPHA = 0.5;
 
@@ -202,4 +208,112 @@ export function curveSpanCoordinates(
   const last = path[path.length - 1]!;
   if (last.ts >= from && last.ts <= to) coordinates.push([last.lon, last.lat]);
   return coordinates;
+}
+
+/**
+ * How many altitude samples the elevated line carries.
+ *
+ * Mapbox's `line-z-offset` varies along a line only through `line-progress` — a
+ * fraction of *distance*, not vertex index — so the per-vertex altitudes have
+ * to be resampled onto a uniform-by-distance grid this size and read back with
+ * `["at-interpolated", ["*", ["line-progress"], N - 1], zSamples]`. 128 is well
+ * past the point where a coarser grid would visibly stair-step a climb profile
+ * at any zoom the chase camera reaches.
+ */
+export const ELEVATION_SAMPLES = 128;
+
+export interface ElevatedCurve {
+  /** Identical to `curveCoordinates(path)` — the elevated ribbon and the flat
+   *  ground track share one geometry, so they cannot drift apart in plan view. */
+  coordinates: [number, number][];
+  /** Altitude (metres, MSL) on a uniform-by-distance grid, `ELEVATION_SAMPLES`
+   *  long. Nulls are bridged and the ends are held flat, so every value is a
+   *  finite number — `at-interpolated` throws on a non-number. */
+  zSamples: number[];
+  /** Non-null `alt` fraction of the input vectors, 0..1 — what the coverage
+   *  gate is tested against before the path is allowed to leave the ground. */
+  coverage: number;
+}
+
+/**
+ * The drawn curve lifted to barometric altitude, ready for a Mapbox elevated
+ * line.
+ *
+ * Altitude is treated as a fourth interpolated coordinate: the same argument
+ * that lets the curve draw *position* between two vectors (a segment between
+ * samples is always an assertion) applies to *height*. Nulls are bridged by
+ * linear interpolation in time and held flat past the first/last known reading,
+ * because a 3D ribbon cannot gap the way the altitude chart honestly can — see
+ * ADR-0008. The caller gates on `coverage` first, so this only ever runs where
+ * the interpolation is filling small holes, not inventing a whole profile.
+ */
+export function elevatedCurve(path: readonly ElevationPoint[]): ElevatedCurve {
+  const coordinates = curveCoordinates(path);
+  const empty = { coordinates, zSamples: new Array(ELEVATION_SAMPLES).fill(0), coverage: 0 };
+  if (path.length === 0) return empty;
+
+  const known = path.filter((p): p is ElevationPoint & { alt: number } => p.alt != null);
+  const coverage = known.length / path.length;
+  if (known.length === 0) return { ...empty, coverage };
+
+  // Altitude at an arbitrary instant, bridging nulls and holding the ends flat.
+  const altAt = (t: number): number => {
+    if (t <= known[0]!.ts) return known[0]!.alt;
+    if (t >= known[known.length - 1]!.ts) return known[known.length - 1]!.alt;
+    let low = 0;
+    let high = known.length - 1;
+    while (high - low > 1) {
+      const mid = (low + high) >> 1;
+      if (known[mid]!.ts <= t) low = mid;
+      else high = mid;
+    }
+    const a = known[low]!;
+    const b = known[low + 1]!;
+    const span = b.ts - a.ts;
+    return span > 0 ? a.alt + (b.alt - a.alt) * ((t - a.ts) / span) : a.alt;
+  };
+
+  // Altitude per drawn coordinate, aligned to the tessellation curveCoordinates
+  // used, by reconstructing each point's interpolated time the same way.
+  const altPerCoord: number[] = [];
+  if (path.length < 3) {
+    for (const point of path) altPerCoord.push(altAt(point.ts));
+  } else {
+    const steps = samplesPerSegment(path.length);
+    for (let index = 0; index < path.length - 1; index += 1) {
+      const t1 = path[index]!.ts;
+      const t2 = path[index + 1]!.ts;
+      for (let step = 0; step < steps; step += 1) {
+        altPerCoord.push(altAt(t1 + (t2 - t1) * (step / steps)));
+      }
+    }
+    altPerCoord.push(altAt(path[path.length - 1]!.ts));
+  }
+
+  // Resample onto a uniform-by-distance grid so line-progress indexes it
+  // correctly: line-progress is distance-based, and the tessellation is not
+  // uniform in distance across segments of different length.
+  const count = coordinates.length;
+  const cumulative = new Array<number>(count).fill(0);
+  for (let i = 1; i < count; i += 1) {
+    const dx = coordinates[i]![0] - coordinates[i - 1]![0];
+    const dy = coordinates[i]![1] - coordinates[i - 1]![1];
+    cumulative[i] = cumulative[i - 1]! + Math.hypot(dx, dy);
+  }
+  const total = cumulative[count - 1] || 1;
+
+  const zSamples = new Array<number>(ELEVATION_SAMPLES);
+  let cursor = 0;
+  for (let s = 0; s < ELEVATION_SAMPLES; s += 1) {
+    const target = (s / (ELEVATION_SAMPLES - 1)) * total;
+    while (cursor < count - 1 && cumulative[cursor + 1]! < target) cursor += 1;
+    const lo = cumulative[cursor]!;
+    const hi = cumulative[cursor + 1] ?? lo;
+    const f = hi > lo ? (target - lo) / (hi - lo) : 0;
+    const zLo = altPerCoord[cursor]!;
+    const zHi = altPerCoord[cursor + 1] ?? zLo;
+    zSamples[s] = zLo + (zHi - zLo) * f;
+  }
+
+  return { coordinates, zSamples, coverage };
 }

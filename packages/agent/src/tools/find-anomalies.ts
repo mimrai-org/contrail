@@ -22,7 +22,7 @@ import { describeWindowOverlap } from "./window-check";
  */
 export const findAnomalies = tool({
   description:
-    "Rank the unusual flight behaviours detected in an interval, strongest first, with each one's percentile among the aircraft observed alongside it. Omit `kind` to get the top events of each kind — orbits, sustained climbs or descents, and sharp turns are ranked separately and cannot be ordered against each other. Call this before claiming anything is unusual, rare or extreme.",
+    "Rank the unusual flight behaviours detected in an interval, strongest first, with each one's percentile among the aircraft observed alongside it. Omit `kind` to get the top events of each kind — orbits, sustained climbs or descents, and sharp turns are ranked separately and cannot be ordered against each other. Call this before claiming anything is unusual, rare or extreme — and only then. It is a ranking, not an aircraft directory: never call it to find an aircraft's address or to set up a Trajectory, which fetches its own path.",
   inputSchema: z.object({
     from: z
       .string()

@@ -27,34 +27,39 @@ export async function queryAirlineMonths({
 }: AirlineMonthsParams = {}): Promise<AirlineMonthsRow[]> {
   assertIntInRange("top", top, 1, 8);
 
-  const spanSet = await clickhouse().query({
-    query: `
-      SELECT
-          formatDateTime(min(month), '%Y-%m') AS first,
-          formatDateTime(max(month), '%Y-%m') AS last
-      FROM airline_stats_monthly
-    `,
-    format: "JSONEachRow",
-  });
+  // The span query (for the shared month axis) and the data query are
+  // independent — the axis is applied client-side in the map below — so they
+  // run concurrently instead of one after the other.
+  const [spanSet, resultSet] = await Promise.all([
+    clickhouse().query({
+      query: `
+        SELECT
+            formatDateTime(min(month), '%Y-%m') AS first,
+            formatDateTime(max(month), '%Y-%m') AS last
+        FROM airline_stats_monthly
+      `,
+      format: "JSONEachRow",
+    }),
+    clickhouse().query({
+      query: `
+        SELECT
+            airline,
+            arraySort(x -> x.1,
+              groupArray((formatDateTime(month, '%Y-%m'), flights))) AS series,
+            toUInt32(sum(flights)) AS total
+        FROM airline_stats_monthly
+        GROUP BY airline
+        ORDER BY total DESC
+        LIMIT {top: UInt32}
+      `,
+      format: "JSONEachRow",
+      query_params: { top },
+    }),
+  ]);
+
   const [span] = await spanSet.json<{ first: string; last: string }>();
   if (!span) return [];
   const months = monthRange(span.first, span.last);
-
-  const resultSet = await clickhouse().query({
-    query: `
-      SELECT
-          airline,
-          arraySort(x -> x.1,
-            groupArray((formatDateTime(month, '%Y-%m'), flights))) AS series,
-          toUInt32(sum(flights)) AS total
-      FROM airline_stats_monthly
-      GROUP BY airline
-      ORDER BY total DESC
-      LIMIT {top: UInt32}
-    `,
-    format: "JSONEachRow",
-    query_params: { top },
-  });
 
   const raw = await resultSet.json<{
     airline: string;

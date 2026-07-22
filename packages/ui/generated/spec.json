@@ -43,6 +43,10 @@
     "FlightSwarm": {
       "signature": "FlightSwarm(title: string, dates: string[], bbox?: number[], durationSec?: number, globe?: boolean)",
       "description": "A real day of traffic replayed as moving dots — every flight travels origin→destination on a shared clock, so thousands of dots draining to hundreds IS the COVID collapse. One date for a single day; two dates side by side for a before/after (match weekdays, e.g. 2019-04-03 vs 2020-04-01, both Wednesdays). The most dramatic COVID visual; positions are interpolated between airports, not radar tracks. You set the opening state only — the reader can change days, region, projection and speed on the component itself."
+    },
+    "AnomalyCards": {
+      "signature": "AnomalyCards(title?: string, events: {callsign?: string, icao24: string, kind: \"orbit\" | \"vertical_rate\" | \"sharp_turn\", timesTypical: number, percentile: number, startedAt: string, endedAt: string, registration?: string}[])",
+      "description": "The ranked anomalies from findAnomalies laid out as clickable cards, so the reader picks which one to investigate instead of you choosing for them. Use for an open 'what was strange' question when you want to offer the top few rather than commit to one — pair it inside a Stack with a Livemap of the same interval. Clicking a card asks for that aircraft's Trajectory, so do not also emit a Trajectory yourself. This is one of the few components whose data is its props: copy each event's fields straight from the findAnomalies result, unaltered, so the cards match the ranking you are describing. Rank is within a kind — never imply one kind's card outranks another's."
     }
   },
   "schema": {
@@ -81,6 +85,9 @@
       },
       "FlightSwarm": {
         "$ref": "#/$defs/FlightSwarm"
+      },
+      "AnomalyCards": {
+        "$ref": "#/$defs/AnomalyCards"
       }
     },
     "required": [
@@ -94,7 +101,8 @@
       "Trajectory",
       "TrendChart",
       "AirlineTrends",
-      "FlightSwarm"
+      "FlightSwarm",
+      "AnomalyCards"
     ],
     "additionalProperties": false,
     "$defs": {
@@ -553,6 +561,87 @@
         ],
         "additionalProperties": false,
         "description": "A real day of traffic replayed as moving dots — every flight travels origin→destination on a shared clock, so thousands of dots draining to hundreds IS the COVID collapse. One date for a single day; two dates side by side for a before/after (match weekdays, e.g. 2019-04-03 vs 2020-04-01, both Wednesdays). The most dramatic COVID visual; positions are interpolated between airports, not radar tracks. You set the opening state only — the reader can change days, region, projection and speed on the component itself."
+      },
+      "AnomalyCards": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "events": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "callsign": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "icao24": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "orbit",
+                    "vertical_rate",
+                    "sharp_turn"
+                  ]
+                },
+                "timesTypical": {
+                  "type": "number"
+                },
+                "percentile": {
+                  "type": "number"
+                },
+                "startedAt": {
+                  "type": "string"
+                },
+                "endedAt": {
+                  "type": "string"
+                },
+                "registration": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "icao24",
+                "kind",
+                "timesTypical",
+                "percentile",
+                "startedAt",
+                "endedAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "additionalProperties": false,
+        "description": "The ranked anomalies from findAnomalies laid out as clickable cards, so the reader picks which one to investigate instead of you choosing for them. Use for an open 'what was strange' question when you want to offer the top few rather than commit to one — pair it inside a Stack with a Livemap of the same interval. Clicking a card asks for that aircraft's Trajectory, so do not also emit a Trajectory yourself. This is one of the few components whose data is its props: copy each event's fields straight from the findAnomalies result, unaltered, so the cards match the ranking you are describing. Rank is within a kind — never imply one kind's card outranks another's."
       }
     }
   },

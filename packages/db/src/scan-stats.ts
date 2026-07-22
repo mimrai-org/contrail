@@ -85,22 +85,30 @@ function toCount(value: string | undefined): number {
  * choose wrongly between, so the fold happens here rather than at the call
  * site.
  *
- * Rows and bytes sum because they are disjoint counters over the same request.
- * `elapsedMs` sums too: the queries run in sequence, so the wall the user waits
- * on really is the sum, and summing keeps the badge from claiming the answer
- * arrived faster than it did. If these ever run concurrently this must become a
- * max, or the badge starts overstating.
+ * Rows and bytes sum because they are disjoint counters over the same request,
+ * however the queries were scheduled: the total work really is the sum.
+ *
+ * `elapsedMs` depends on scheduling. Sequential queries (the default) sum,
+ * because the wall the user waits on really is the sum. Concurrent queries
+ * (`{ concurrent: true }`) take the max instead: they overlap on the wall
+ * clock, so summing would claim the answer took longer than it did — the same
+ * dishonesty, mirrored. The caller knows how it ran, so it says which.
  *
  * `queryId` keeps the heaviest query's id — that is the one worth pulling from
  * `system.query_log` when someone asks the badge to prove itself.
  */
-export function mergeScanStats(all: ScanStats[]): ScanStats {
+export function mergeScanStats(
+  all: ScanStats[],
+  { concurrent = false }: { concurrent?: boolean } = {},
+): ScanStats {
   const empty: ScanStats = { rowsRead: 0, bytesRead: 0, elapsedMs: 0, queryId: "" };
   return all.reduce(
     (acc, s) => ({
       rowsRead: acc.rowsRead + s.rowsRead,
       bytesRead: acc.bytesRead + s.bytesRead,
-      elapsedMs: acc.elapsedMs + s.elapsedMs,
+      elapsedMs: concurrent
+        ? Math.max(acc.elapsedMs, s.elapsedMs)
+        : acc.elapsedMs + s.elapsedMs,
       queryId: s.rowsRead > acc.rowsRead ? s.queryId : acc.queryId,
     }),
     empty,

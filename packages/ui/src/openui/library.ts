@@ -2,6 +2,10 @@ import { createLibrary, defineComponent } from "@openuidev/react-lang";
 import { z } from "zod";
 
 import { AirlineTrends } from "@repo/ui/openui/components/airline-trends";
+import {
+  AnomalyCards,
+  ANOMALY_KINDS,
+} from "@repo/ui/openui/components/anomaly-cards";
 import { DataTable } from "@repo/ui/openui/components/data-table";
 import { FlightSwarm } from "@repo/ui/openui/components/flight-swarm";
 import { Livemap } from "@repo/ui/openui/components/livemap";
@@ -27,12 +31,14 @@ import { TABLE_SOURCE_NAMES } from "@repo/ui/openui/sources";
  * limit) and resolves them client-side. A 5,000-plane Livemap costs the model
  * about fifteen tokens.
  *
- * Two components carry their data as props, for opposite reasons. StatStrip's
+ * Three components carry their data as props, for related reasons. StatStrip's
  * values genuinely are a handful of numbers the agent has already reasoned
  * about. ScanBadge's string must arrive *unaltered* from the query that
  * produced it — re-fetching it client-side would let it describe a different
  * query than the answer it sits under, which is the one thing a provenance
- * badge cannot do.
+ * badge cannot do. AnomalyCards is the same: the cards must show exactly the
+ * ranking `findAnomalies` returned, so a re-query cannot re-order them out from
+ * under the percentiles the agent is narrating.
  */
 
 const sourceEnum = z
@@ -308,6 +314,46 @@ export const airlineTrends = defineComponent({
   component: AirlineTrends,
 });
 
+export const anomalyCards = defineComponent({
+  name: "AnomalyCards",
+  description:
+    "The ranked anomalies from findAnomalies laid out as clickable cards, so the reader picks which one to investigate instead of you choosing for them. Use for an open 'what was strange' question when you want to offer the top few rather than commit to one — pair it inside a Stack with a Livemap of the same interval. Clicking a card asks for that aircraft's Trajectory, so do not also emit a Trajectory yourself. This is one of the few components whose data is its props: copy each event's fields straight from the findAnomalies result, unaltered, so the cards match the ranking you are describing. Rank is within a kind — never imply one kind's card outranks another's.",
+  props: z.object({
+    title: z
+      .string()
+      .nullish()
+      .describe("Short caption, e.g. 'Strongest orbits, 20 Jul afternoon'"),
+    events: z
+      .array(
+        z.object({
+          callsign: z
+            .string()
+            .nullish()
+            .describe("The event's `callsign`; omit or null if the tool returned none."),
+          icao24: z
+            .string()
+            .describe("The event's `icao24` — 6 hex chars, the identity the card falls back to."),
+          kind: z.enum(ANOMALY_KINDS).describe("The event's `kind`."),
+          timesTypical: z
+            .number()
+            .describe("The event's `timesTypical` — shown as '3.0× typical'. Within-kind only."),
+          percentile: z
+            .number()
+            .describe("The event's `percentile` as returned, a 0..1 share. The card phrases it."),
+          startedAt: z.string().describe("The event's `startedAt`, ISO 8601 UTC."),
+          endedAt: z.string().describe("The event's `endedAt`, ISO 8601 UTC. With startedAt it makes the duration."),
+          registration: z
+            .string()
+            .nullish()
+            .describe("The event's `registration` line verbatim if present (e.g. the US military block); a registration fact, never an operation."),
+        }),
+      )
+      .min(1)
+      .describe("The ranked events to show as cards, strongest first, straight from findAnomalies."),
+  }),
+  component: AnomalyCards,
+});
+
 // No `root` is declared: the top-level statement may be any component, so a
 // single-component answer is just `root = Livemap(...)` with no wrapper.
 export const contrailLibrary = createLibrary({
@@ -324,5 +370,6 @@ export const contrailLibrary = createLibrary({
     trendChart,
     airlineTrends,
     flightSwarm,
+    anomalyCards,
   ],
 });

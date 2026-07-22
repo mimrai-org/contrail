@@ -36,44 +36,49 @@ export async function queryRouteMonths({
 }: RouteMonthsParams = {}): Promise<MonthlyRouteRow[]> {
   assertIntInRange("limit", limit, 1, 500);
 
-  const spanSet = await clickhouse().query({
-    query: `
-      SELECT
-          formatDateTime(min(month), '%Y-%m') AS first,
-          formatDateTime(max(month), '%Y-%m') AS last
-      FROM route_stats_monthly
-    `,
-    format: "JSONEachRow",
-  });
+  // The span query (for the shared month axis) and the data query are
+  // independent — the axis is applied client-side in the map below — so they
+  // run concurrently instead of one after the other.
+  const [spanSet, resultSet] = await Promise.all([
+    clickhouse().query({
+      query: `
+        SELECT
+            formatDateTime(min(month), '%Y-%m') AS first,
+            formatDateTime(max(month), '%Y-%m') AS last
+        FROM route_stats_monthly
+      `,
+      format: "JSONEachRow",
+    }),
+    clickhouse().query({
+      query: `
+        SELECT
+            m.origin AS origin,
+            m.destination AS destination,
+            any(r.o_lon) AS o_lon,
+            any(r.o_lat) AS o_lat,
+            any(r.d_lon) AS d_lon,
+            any(r.d_lat) AS d_lat,
+            arraySort(x -> x.1,
+              groupArray((formatDateTime(m.month, '%Y-%m'), m.flights))) AS series,
+            toUInt32(sum(m.flights)) AS total
+        FROM route_stats_monthly AS m
+        INNER JOIN route_stats AS r
+            ON r.origin = m.origin AND r.destination = m.destination
+        WHERE r.o_lon IS NOT NULL AND r.o_lat IS NOT NULL
+          AND r.d_lon IS NOT NULL AND r.d_lat IS NOT NULL
+          AND m.origin != m.destination
+        GROUP BY m.origin, m.destination
+        ORDER BY total DESC
+        LIMIT {limit: UInt32}
+      `,
+      format: "JSONEachRow",
+      query_params: { limit },
+    }),
+  ]);
+
   const [span] = await spanSet.json<{ first: string; last: string }>();
   if (!span) return [];
   const months = monthRange(span.first, span.last);
-
-  const resultSet = await clickhouse().query({
-    query: `
-      SELECT
-          m.origin AS origin,
-          m.destination AS destination,
-          any(r.o_lon) AS o_lon,
-          any(r.o_lat) AS o_lat,
-          any(r.d_lon) AS d_lon,
-          any(r.d_lat) AS d_lat,
-          arraySort(x -> x.1,
-            groupArray((formatDateTime(m.month, '%Y-%m'), m.flights))) AS series,
-          toUInt32(sum(m.flights)) AS total
-      FROM route_stats_monthly AS m
-      INNER JOIN route_stats AS r
-          ON r.origin = m.origin AND r.destination = m.destination
-      WHERE r.o_lon IS NOT NULL AND r.o_lat IS NOT NULL
-        AND r.d_lon IS NOT NULL AND r.d_lat IS NOT NULL
-        AND m.origin != m.destination
-      GROUP BY m.origin, m.destination
-      ORDER BY total DESC
-      LIMIT {limit: UInt32}
-    `,
-    format: "JSONEachRow",
-    query_params: { limit },
-  });
 
   const raw = await resultSet.json<{
     origin: string;

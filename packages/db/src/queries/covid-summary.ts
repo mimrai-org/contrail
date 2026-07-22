@@ -56,83 +56,94 @@ function yoyPct(current: number, baseline: number): number {
  * comes from here.
  */
 export async function queryCovidImpact(): Promise<CovidImpactSummary> {
-  const monthlySet = await clickhouse().query({
-    query: `
-      SELECT
-          formatDateTime(toStartOfMonth(day), '%Y-%m') AS month,
-          toUInt32(sum(flights)) AS flights
-      FROM flight_counts_daily
-      GROUP BY month
-      ORDER BY month
-    `,
-    format: "JSONEachRow",
-  });
-  // Each stat is read before its json(), for the reason given in readScanStats:
-  // the headers carry the numbers and consuming the stream loses the ResultSet.
-  const scans: ScanStats[] = [readScanStats(monthlySet)];
-  const monthly = await monthlySet.json<{ month: string; flights: number }>();
-
-  const peakSet = await clickhouse().query({
-    query: `
-      SELECT toString(day) AS date, flights
-      FROM flight_counts_daily
-      ORDER BY flights DESC
-      LIMIT 1
-    `,
-    format: "JSONEachRow",
-  });
-  scans.push(readScanStats(peakSet));
-  const [peakDay] = await peakSet.json<{ date: string; flights: number }>();
-
-  const troughSet = await clickhouse().query({
-    query: `
-      SELECT toString(day) AS date, flights
-      FROM flight_counts_daily
-      WHERE toYear(day) = 2020
-      ORDER BY flights ASC
-      LIMIT 1
-    `,
-    format: "JSONEachRow",
-  });
-  scans.push(readScanStats(troughSet));
-  const [troughDay2020] = await troughSet.json<{
-    date: string;
-    flights: number;
-  }>();
-
-  const routesSet = await clickhouse().query({
-    query: `
-      SELECT
-          toUInt32(uniqExactIf((origin, destination), toYear(month) = 2019)) AS active2019,
-          toUInt32(uniqExactIf((origin, destination), month >= toDate('2021-01-01'))) AS active2021H1
-      FROM route_stats_monthly
-      WHERE origin != destination
-    `,
-    format: "JSONEachRow",
-  });
-  scans.push(readScanStats(routesSet));
-  const [routeTotals] = await routesSet.json<{
-    active2019: number;
-    active2021H1: number;
-  }>();
-
-  const goneSet = await clickhouse().query({
-    query: `
-      SELECT toUInt32(count()) AS gone
-      FROM (
-          SELECT origin, destination
+  // The five queries are independent, so they are fired concurrently and the
+  // caller waits on the slowest rather than the sum. Because they overlap on
+  // the wall clock, mergeScanStats is told to take the max elapsed below, or
+  // the badge would overstate the time.
+  const [monthlySet, peakSet, troughSet, routesSet, goneSet] = await Promise.all(
+    [
+      clickhouse().query({
+        query: `
+          SELECT
+              formatDateTime(toStartOfMonth(day), '%Y-%m') AS month,
+              toUInt32(sum(flights)) AS flights
+          FROM flight_counts_daily
+          GROUP BY month
+          ORDER BY month
+        `,
+        format: "JSONEachRow",
+      }),
+      clickhouse().query({
+        query: `
+          SELECT toString(day) AS date, flights
+          FROM flight_counts_daily
+          ORDER BY flights DESC
+          LIMIT 1
+        `,
+        format: "JSONEachRow",
+      }),
+      clickhouse().query({
+        query: `
+          SELECT toString(day) AS date, flights
+          FROM flight_counts_daily
+          WHERE toYear(day) = 2020
+          ORDER BY flights ASC
+          LIMIT 1
+        `,
+        format: "JSONEachRow",
+      }),
+      clickhouse().query({
+        query: `
+          SELECT
+              toUInt32(uniqExactIf((origin, destination), toYear(month) = 2019)) AS active2019,
+              toUInt32(uniqExactIf((origin, destination), month >= toDate('2021-01-01'))) AS active2021H1
           FROM route_stats_monthly
           WHERE origin != destination
-          GROUP BY origin, destination
-          HAVING sumIf(flights, toYear(month) = 2019) >= {minFlights: UInt32}
-             AND sumIf(flights, month >= toDate('2021-01-01')) = 0
-      )
-    `,
-    format: "JSONEachRow",
-    query_params: { minFlights: DEAD_ROUTE_MIN_FLIGHTS_2019 },
-  });
-  scans.push(readScanStats(goneSet));
-  const [{ gone } = { gone: 0 }] = await goneSet.json<{ gone: number }>();
+        `,
+        format: "JSONEachRow",
+      }),
+      clickhouse().query({
+        query: `
+          SELECT toUInt32(count()) AS gone
+          FROM (
+              SELECT origin, destination
+              FROM route_stats_monthly
+              WHERE origin != destination
+              GROUP BY origin, destination
+              HAVING sumIf(flights, toYear(month) = 2019) >= {minFlights: UInt32}
+                 AND sumIf(flights, month >= toDate('2021-01-01')) = 0
+          )
+        `,
+        format: "JSONEachRow",
+        query_params: { minFlights: DEAD_ROUTE_MIN_FLIGHTS_2019 },
+      }),
+    ],
+  );
+
+  // Read before any json(), for the reason given in readScanStats: the headers
+  // carry the numbers and consuming a stream loses its ResultSet. Order matches
+  // the queries above.
+  const scans: ScanStats[] = [
+    readScanStats(monthlySet),
+    readScanStats(peakSet),
+    readScanStats(troughSet),
+    readScanStats(routesSet),
+    readScanStats(goneSet),
+  ];
+
+  const [monthly, peakRows, troughRows, routeRows, goneRows] = await Promise.all(
+    [
+      monthlySet.json<{ month: string; flights: number }>(),
+      peakSet.json<{ date: string; flights: number }>(),
+      troughSet.json<{ date: string; flights: number }>(),
+      routesSet.json<{ active2019: number; active2021H1: number }>(),
+      goneSet.json<{ gone: number }>(),
+    ],
+  );
+  const [peakDay] = peakRows;
+  const [troughDay2020] = troughRows;
+  const [routeTotals] = routeRows;
+  const [{ gone } = { gone: 0 }] = goneRows;
 
   const byMonth = new Map(monthly.map((m) => [m.month, m.flights]));
   const months2020 = monthly.filter((m) => m.month.startsWith("2020-"));
@@ -144,7 +155,7 @@ export async function queryCovidImpact(): Promise<CovidImpactSummary> {
   const last = monthly[monthly.length - 1] ?? { month: "", flights: 0 };
   const lastBaselineMonth = last.month.replace(/^\d{4}/, "2019");
 
-  const scan = mergeScanStats(scans);
+  const scan = mergeScanStats(scans, { concurrent: true });
 
   return {
     monthly,

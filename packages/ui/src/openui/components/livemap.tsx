@@ -84,9 +84,12 @@ export function Livemap({ props }: ComponentRenderProps<LivemapProps>) {
         properties: {
           icao24: plane.icao24,
           callsign: plane.callsign?.trim() || plane.icao24,
-          // A missing heading is unknown, not north — draw those upright and
-          // let the operator see they carry no orientation (audit JOBS-05).
+          // A missing heading is unknown, not north (audit JOBS-05). Carry the
+          // fact as its own flag so the layer can draw those as a
+          // non-directional glyph, rather than a plane that merely happens to
+          // point north and is indistinguishable from one that genuinely does.
           heading: plane.heading ?? 0,
+          headingKnown: plane.heading == null ? 0 : 1,
           highlighted:
             props.highlight &&
             (plane.callsign?.trim() === props.highlight.trim() ||
@@ -140,24 +143,40 @@ export function Livemap({ props }: ComponentRenderProps<LivemapProps>) {
                   id="planes"
                   type="symbol"
                   layout={{
-                    "icon-image": "airport-15",
-                    "icon-rotate": ["get", "heading"],
-                    "icon-rotation-alignment": "map",
-                    "icon-allow-overlap": true,
-                    "icon-size": [
+                    // A rotated glyph, not a sprite icon: `dark-v11` dropped
+                    // `airport-15`, and a symbol layer pointing at a missing
+                    // sprite draws nothing at all, silently (issue 16). Glyphs
+                    // come from the style's own font stack, so the marker cannot
+                    // vanish behind our back — the same route Trajectory's
+                    // fallback marker takes. Known heading → a directional ▲
+                    // that rotates; unknown heading → a non-directional ◆, so
+                    // the two are never confused.
+                    "text-field": [
+                      "case",
+                      ["==", ["get", "headingKnown"], 1],
+                      "▲",
+                      "◆",
+                    ],
+                    "text-rotate": ["get", "heading"],
+                    "text-rotation-alignment": "map",
+                    "text-allow-overlap": true,
+                    "text-ignore-placement": true,
+                    "text-size": [
                       "case",
                       ["==", ["get", "highlighted"], 1],
-                      1.4,
-                      0.9,
+                      20,
+                      14,
                     ],
                   }}
                   paint={{
-                    "icon-color": [
+                    "text-color": [
                       "case",
                       ["==", ["get", "highlighted"], 1],
                       "#f59e0b",
                       "#38bdf8",
                     ],
+                    "text-halo-color": "#0b1220",
+                    "text-halo-width": 1.5,
                   }}
                 />
               </Source>

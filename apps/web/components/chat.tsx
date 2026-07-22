@@ -118,12 +118,16 @@ export function Chat({ initialText }: { initialText?: string } = {}) {
         // here beyond the space itself.
         <div aria-hidden className="min-h-0 flex-1" />
       ) : (
-        <MessageScrollerProvider>
+        // autoScroll turns on the primitive's stick-to-bottom: it starts in
+        // `following-bottom` and re-pins on every append and on the last
+        // message's growth while streaming, until the user scrolls up (which
+        // reveals the scroll-to-end button and releases the follow).
+        <MessageScrollerProvider autoScroll>
           <MessageScroller className="min-h-0 flex-1">
             <MessageScrollerViewport>
               <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-10 px-4 py-8">
                 {messages.map((message) => (
-                  <MessageScrollerItem key={message.id}>
+                  <MessageScrollerItem key={message.id} messageId={message.id}>
                     <ChatMessage
                       message={message}
                       streaming={busy}

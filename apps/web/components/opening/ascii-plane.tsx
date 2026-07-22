@@ -24,6 +24,9 @@ const HOT = 0.99;
 const CAM_DIST = 18;
 const BASE_COLOR = "rgba(212, 212, 216, 0.92)";
 const HOT_COLOR = "rgba(251, 191, 36, 0.95)";
+/** Fraction of the chat's scroll the star field pans at. Well below 1 so the
+ *  stars read as far away — the view moves, the sky barely does. */
+const STAR_PARALLAX = 0.15;
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const smoothstep = (a: number, b: number, x: number) => {
@@ -46,14 +49,18 @@ interface Particle {
  * The scene reads scroll progress straight from the MotionValue inside its
  * rAF loop — scrolling never re-renders React, it only re-poses the aircraft.
  * `fade` is an extra global dimmer, animated down once the chat takes over.
+ * `parallax` carries the chat scroller's scrollTop (px); the star field pans
+ * against it so the sky feels fixed in place behind the moving messages.
  */
 export function AsciiPlane({
   progress,
   fade,
+  parallax,
   className,
 }: {
   progress: MotionValue<number>;
   fade?: MotionValue<number>;
+  parallax?: MotionValue<number>;
   className?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -298,12 +305,16 @@ export function AsciiPlane({
 
       // Stars fill only cells the aircraft left empty. They die off one by
       // one through the climb until only a faint ~15% remain behind the chat.
+      // Chat scroll pans the field (wrapped, brighter stars drift slightly
+      // more — nearer), so scrolling reads as moving the view over a fixed sky.
       const starFade = 1 - 0.85 * smoothstep(0.18, 0.92, p);
       const starDim = lerp(1, 0.75, cruise);
+      const drift = parallax ? (parallax.get() * STAR_PARALLAX) / cellH : 0;
       for (const s of stars) {
         if (s.cull > starFade) continue;
         const sx = s.x * buf.w;
-        const sy = s.y * buf.h;
+        let sy = (s.y * buf.h - drift * (0.6 + s.base * 3)) % buf.h;
+        if (sy < 0) sy += buf.h;
         const idx = (sy | 0) * buf.w + (sx | 0);
         if ((buf.depth[idx] ?? Infinity) !== Infinity) continue;
         const tw = reduceMotion
@@ -349,7 +360,7 @@ export function AsciiPlane({
       canvas.removeEventListener("pointerup", onPointerUp);
       canvas.removeEventListener("pointercancel", onPointerUp);
     };
-  }, [progress, fade]);
+  }, [progress, fade, parallax]);
 
   return <canvas ref={canvasRef} aria-hidden className={className} />;
 }

@@ -92,20 +92,6 @@ function toIsoDate(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-/**
- * The natural second day for a comparison: the same calendar day one year
- * across the collapse (2019↔2020; 2021 pairs back to 2019). Leap day maps to
- * Feb 28, and everything clamps into the dataset window.
- */
-function counterpartDate(date: string): string {
-  const year = date.slice(0, 4);
-  let monthDay = date.slice(4);
-  if (monthDay === "-02-29") monthDay = "-02-28";
-  const counterpart =
-    year === "2019" ? `2020${monthDay}` : `2019${monthDay}`;
-  return clampDate(counterpart);
-}
-
 function formatClock(simSeconds: number): string {
   const clamped = Math.max(0, Math.min(DAY_SECONDS, simSeconds));
   const h = Math.floor(clamped / 3600) % 24;
@@ -135,9 +121,9 @@ function formatDay(date: string): string {
  *
  * The agent supplies the OPENING state; the reader owns it from there. The
  * controls the playground auditioned live inside the component now: per-panel
- * date pickers, one/two-day comparison, region presets, flat/globe and day
- * length. A fresh agent emission (new props) resets the interaction via the
- * key on SwarmInteractive.
+ * date pickers, region presets, flat/globe and day length (a two-day
+ * comparison comes from the agent's props). A fresh agent emission (new
+ * props) resets the interaction via the key on SwarmInteractive.
  *
  * Positions are interpolated between origin and destination across each
  * flight's firstseen→lastseen window (the dataset has no en-route tracks);
@@ -369,29 +355,6 @@ function SwarmInteractive({
             </div>
 
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t px-4 py-2">
-              <ControlGroup label="Days">
-                <ToggleChip
-                  active={!comparing}
-                  onClick={() => setDates((current) => current.slice(0, 1))}
-                >
-                  One
-                </ToggleChip>
-                <ToggleChip
-                  active={comparing}
-                  onClick={() =>
-                    setDates((current) =>
-                      current.length > 1
-                        ? current
-                        : [
-                            current[0] ?? MIN_DATE,
-                            counterpartDate(current[0] ?? MIN_DATE),
-                          ],
-                    )
-                  }
-                >
-                  Compare
-                </ToggleChip>
-              </ControlGroup>
               <ControlGroup label="Region">
                 {REGIONS.map((region) => (
                   <ToggleChip

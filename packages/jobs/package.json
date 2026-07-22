@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@repo/agent": "workspace:*",
+    "@repo/chat-store": "workspace:*",
     "@repo/db": "workspace:*",
     "@trigger.dev/sdk": "4.5.4",
     "ai": "6.0.230",

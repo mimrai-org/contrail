@@ -4,6 +4,7 @@ import { useChat } from "@ai-sdk/react";
 import { Renderer } from "@openuidev/react-lang";
 import { contrailLibrary } from "@repo/ui/openui";
 import {
+  useMultiTabChat,
   useTriggerChatTransport,
   type InferChatUIMessage,
 } from "@trigger.dev/sdk/chat/react";
@@ -46,7 +47,12 @@ import { cn } from "@repo/ui/lib/utils";
 // Type-only: erased at compile time, so the Trigger task never enters the
 // client bundle. It is what makes tool parts and data parts typed end to end.
 import type { contrailAgent } from "@repo/jobs/agent";
-import { mintChatAccessToken, startChatSession } from "../app/actions";
+import {
+  clearSessionState,
+  mintChatAccessToken,
+  startChatSession,
+} from "../app/actions";
+import { onStopChat } from "../lib/chat-events";
 import { splitResponse } from "../lib/split-response";
 
 type ContrailMessage = InferChatUIMessage<typeof contrailAgent>;
@@ -66,7 +72,6 @@ const isStepPart = (part: ContrailMessage["parts"][number]): part is StepPart =>
 
 const SUGGESTIONS = [
   "What's flying over Florida right now?",
-  "Show me the busiest routes today",
   "Track the highest aircraft in the sky",
   "Compare the best and worst moments of the COVID era",
 ];
@@ -101,26 +106,30 @@ function StepOrb({ state }: { state: OrbState }) {
   );
 }
 
-/** Stable per browser session so a reload rejoins the same chat. */
-function useChatId() {
-  const [chatId] = useState(
-    () => `chat_${Math.random().toString(36).slice(2, 10)}`,
-  );
-  return chatId;
-}
+/** Live Session state restored from Postgres for stream resume. */
+export type SessionState = { publicAccessToken: string; lastEventId?: string };
+
+export type ChatProps = {
+  chatId: string;
+  visitorId: string;
+  initialMessages?: ContrailMessage[];
+  initialSession?: SessionState;
+  initialText?: string;
+  onViewportScroll?: (scrollTop: number) => void;
+};
 
 /**
+ * The host owns the chatId: the landing mints a fresh one (and pushes
+ * /chat/[id] on handover), the /chat/[id] page reads it from the URL along
+ * with the persisted transcript — that is what makes a mid-stream refresh
+ * rejoin this same chat instead of orphaning it.
+ *
  * `initialText` lets a host (the landing's opening sequence) hand over a
  * first message: it is sent as soon as the chat mounts, exactly once.
  * `onViewportScroll` reports the messages viewport's scrollTop, letting the
  * host parallax whatever it renders behind the chat.
  */
-export function Chat(
-  props: {
-    initialText?: string;
-    onViewportScroll?: (scrollTop: number) => void;
-  } = {},
-) {
+export function Chat(props: ChatProps) {
   // The provider wraps the whole column, not just the message list, so the
   // composer — which lives below the scroller — can re-pin the follow before
   // it appends a turn. autoScroll turns on stick-to-bottom: it starts in
@@ -135,48 +144,84 @@ export function Chat(
 }
 
 function ChatColumn({
+  chatId,
+  visitorId,
+  initialMessages,
+  initialSession,
   initialText,
   onViewportScroll,
-}: {
-  initialText?: string;
-  onViewportScroll?: (scrollTop: number) => void;
-}) {
-  const chatId = useChatId();
+}: ChatProps) {
+  // Config-time only (the transport is created once), so useMemo is plenty.
+  const initialSessions = useMemo(
+    () => (initialSession ? { [chatId]: initialSession } : undefined),
+    [chatId, initialSession],
+  );
 
   const transport = useTriggerChatTransport<typeof contrailAgent>({
     task: "contrail-agent",
     accessToken: ({ chatId }) => mintChatAccessToken(chatId),
     startSession: ({ chatId, clientData }) =>
       startChatSession({ chatId, clientData }),
+    clientData: { visitorId },
+    sessions: initialSessions,
+    onSessionChange: (id, session) => {
+      // Session closed — drop the persisted PAT + resume cursor row.
+      if (!session) void clearSessionState(id);
+    },
+    multiTab: true,
   });
 
-  const { messages, sendMessage, stop, status } = useChat<ContrailMessage>({
+  const {
+    messages,
+    sendMessage,
+    stop: aiStop,
+    setMessages,
+    status,
+  } = useChat<ContrailMessage>({
     id: chatId,
     transport,
+    messages: initialMessages,
+    // Reconnects to the live .out stream on mount; lastEventId (restored via
+    // `sessions`) skips chunks this browser already applied. Only meaningful
+    // when a conversation exists.
+    resume: (initialMessages?.length ?? 0) > 0,
   });
+
+  // Same chat open in another tab → this one goes read-only instead of
+  // double-sending. Same-browser only (BroadcastChannel), no-op elsewhere.
+  const { isReadOnly } = useMultiTabChat(transport, chatId, messages, setMessages);
+
+  // useChat's stop() does not reach the backend after a resume (the AI SDK
+  // doesn't thread its abort signal through reconnectToStream), so pair the
+  // transport's explicit stop signal with the local state update.
+  const stop = useCallback(() => {
+    void transport.stopGeneration(chatId);
+    aiStop();
+  }, [transport, chatId, aiStop]);
 
   const { scrollToEnd } = useMessageScroller();
 
   /**
    * Every outbound turn, from wherever it came: the composer, a suggestion, or
-   * a click on an aircraft.
-   *
-   * `scrollToEnd` is what makes the send re-pin. The scroller only auto-follows
-   * an append while it is in `following-bottom`, and it drops to
-   * `free-scrolling` on any wheel or touch-drag over the viewport — including
-   * one that was aimed at a map inside a message, which never moves the
-   * scroller and so never gets repaired by the scroll handler. Submitting is an
-   * unambiguous "show me the answer", so it re-pins regardless of where the
-   * viewport was left. Called before the append lands: it sets the mode, and
-   * the new message then scrolls itself into view.
+   * a click on an aircraft. Read-only tabs stay silent (multi-tab claim owns
+   * the send), and `scrollToEnd` is what makes the send re-pin: the scroller
+   * drops to `free-scrolling` on any wheel or touch-drag over the viewport —
+   * including one aimed at a map inside a message, which never moves the
+   * scroller and so never gets repaired by the scroll handler. Submitting is
+   * an unambiguous "show me the answer", so it re-pins before the append
+   * lands and the new message then scrolls itself into view.
    */
   const send = useCallback(
     (text: string) => {
+      if (isReadOnly) return;
       scrollToEnd({ behavior: "smooth" });
       void sendMessage({ text });
     },
-    [scrollToEnd, sendMessage],
+    [isReadOnly, scrollToEnd, sendMessage],
   );
+
+  // The sidebar stops this chat before deleting it (see lib/chat-events.ts).
+  useEffect(() => onStopChat(chatId, stop), [chatId, stop]);
 
   // Ref-guarded so StrictMode's double effect can't send the message twice.
   const sentInitial = useRef(false);
@@ -240,7 +285,17 @@ function ChatColumn({
         transition={{ type: "spring", stiffness: 300, damping: 34 }}
         className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-4"
       >
-        <Composer busy={busy} onStop={stop} onSend={send} />
+        {isReadOnly ? (
+          <p className="pb-2 text-center text-xs text-muted-foreground">
+            This chat is active in another tab — read-only here.
+          </p>
+        ) : null}
+        <Composer
+          busy={busy}
+          readOnly={isReadOnly}
+          onStop={stop}
+          onSend={send}
+        />
         <AnimatePresence>
           {empty ? (
             <motion.div
@@ -273,10 +328,12 @@ function ChatColumn({
 
 function Composer({
   busy,
+  readOnly = false,
   onSend,
   onStop,
 }: {
   busy: boolean;
+  readOnly?: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
 }) {
@@ -284,7 +341,7 @@ function Composer({
 
   const submit = () => {
     const text = draft.trim();
-    if (!text || busy) return;
+    if (!text || busy || readOnly) return;
     onSend(text);
     setDraft("");
   };
@@ -306,7 +363,10 @@ function Composer({
               submit();
             }
           }}
-          placeholder="Ask anything about the sky"
+          placeholder={
+            readOnly ? "Active in another tab" : "Ask anything about the sky"
+          }
+          disabled={readOnly}
           rows={1}
           className="min-h-11 resize-none px-4 pt-3"
         />

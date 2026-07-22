@@ -1,8 +1,47 @@
 import { componentReference, systemPrompt } from "@repo/agent/prompt";
 import { tools, type ContrailUIMessage } from "@repo/agent/tools";
+import {
+  completeTurn,
+  ensureConversation,
+  saveSessionState,
+  saveTranscript,
+  setTitle,
+} from "@repo/chat-store";
 import { queryEventExtent } from "@repo/db";
 import { chat } from "@trigger.dev/sdk/ai";
-import { gateway, stepCountIs, streamText } from "ai";
+import { gateway, generateText, stepCountIs, streamText } from "ai";
+import { z } from "zod";
+
+/** First text part of the first user message, truncated for the sidebar. */
+function seedTitle(uiMessages: ContrailUIMessage[]): string | undefined {
+  const firstUser = uiMessages.find((m) => m.role === "user");
+  const part = firstUser?.parts.find((p) => p.type === "text");
+  const text = part?.text.trim();
+  if (!text) return undefined;
+  return text.length > 64 ? `${text.slice(0, 61)}…` : text;
+}
+
+/**
+ * Deferred via chat.defer after the first turn: title quality is not worth
+ * stream latency, and a failure just leaves the seeded truncation in place.
+ * Same gateway slug as the agent's fallback model — the one slug we know the
+ * project's gateway serves.
+ */
+async function refineTitle(chatId: string, uiMessages: ContrailUIMessage[]) {
+  try {
+    const question = seedTitle(uiMessages);
+    if (!question) return;
+    const { text } = await generateText({
+      model: gateway("xai/grok-4.5"),
+      prompt: `A visitor opened an air-traffic analytics chat with: "${question}". Write a 3-6 word sidebar title for the conversation. Title only — no quotes, no punctuation at the end.`,
+    });
+    const title = text.trim().replace(/^["'“]+|["'”]+$/g, "");
+    if (title) await setTitle(chatId, title.length > 64 ? `${title.slice(0, 61)}…` : title);
+  } catch {
+    // Best-effort by design: the seeded truncation stays, and a rejected
+    // deferred promise must not surface as an unhandled error.
+  }
+}
 
 /**
  * Models are reached through the Vercel AI Gateway, authenticated by
@@ -41,7 +80,15 @@ export const contrailAgent = chat.withUIMessage<ContrailUIMessage>().agent({
   // re-converted on later turns instead of going through toModelOutput.
   tools,
 
-  onChatStart: async () => {
+  // The anonymous Visitor (CONTEXT.md) that owns the Conversation rows the
+  // sidebar lists. Sent by the transport on every request.
+  clientDataSchema: z.object({ visitorId: z.string() }),
+
+  onChatStart: async ({ chatId, chatAccessToken, clientData }) => {
+    await ensureConversation({ chatId, visitorId: clientData.visitorId });
+    // Session state exists from message one: a refresh during the first turn
+    // hydrates a real PAT instead of leaning on mint + full-stream replay.
+    await saveSessionState({ chatId, publicAccessToken: chatAccessToken });
     // Resolves the latest prompt version, or a dashboard override, once per
     // chat. chat.toStreamTextOptions() then picks up the system text, the model
     // and the telemetry that links model spans to this prompt.
@@ -69,6 +116,39 @@ export const contrailAgent = chat.withUIMessage<ContrailUIMessage>().agent({
       eventsRange,
     });
     chat.prompt.set(resolved);
+  },
+
+  onTurnStart: async ({ chatId, uiMessages, clientData }) => {
+    // Awaited on purpose — the stream does not start until this resolves, which
+    // is what makes the user message durable before chunks flow. chat.defer here
+    // would lose the message on a mid-stream refresh (SDK database-persistence).
+    await saveTranscript({
+      chatId,
+      // Optional on turn hooks (backend-injected messages carry no clientData);
+      // the fallback only ever lands if the row doesn't exist yet — upserts
+      // never overwrite the owner set by onChatStart. Derived per chat, never
+      // a shared constant, so identity can't collapse across visitors.
+      visitorId: clientData?.visitorId ?? `anon-${chatId}`,
+      messages: uiMessages,
+      seedTitle: seedTitle(uiMessages),
+    });
+  },
+
+  onTurnComplete: async ({ chatId, uiMessages, chatAccessToken, lastEventId }) => {
+    // Transcript + session state land in one transaction: the next page load
+    // reads both in parallel, and a stale lastEventId next to fresh messages
+    // would replay this turn's chunks on top of the persisted assistant reply.
+    // UPDATE-gated inside: if the visitor deleted the chat mid-turn, this
+    // write skips instead of resurrecting the row.
+    await completeTurn({
+      chatId,
+      messages: uiMessages,
+      publicAccessToken: chatAccessToken,
+      lastEventId,
+    });
+    if (uiMessages.filter((m) => m.role === "user").length === 1) {
+      chat.defer(refineTitle(chatId, uiMessages));
+    }
   },
 
   run: async ({ messages, tools, signal }) => {

@@ -20,6 +20,7 @@ you ──chat──▶ apps/web (Next.js)
               contrail-agent (chat.agent, packages/jobs)
                 │  system prompt + component spec   packages/agent
                 │  tools → @repo/db → ClickHouse    (aggregates only)
+                │  lifecycle hooks → @repo/chat-store → Postgres (transcripts)
                 ▼
               answer streams as prose + OpenUI Lang
                 │
@@ -158,6 +159,43 @@ and how many are airborne at any instant.
 Audition it without the agent at `/playground/swarm` (day pairs, region
 presets, flat/globe, day length).
 
+## Conversations — chats that survive
+
+Every chat is a **Conversation**: it has a URL (`/chat/[id]`), appears in the
+sidebar, and survives anything — a mid-stream refresh included.
+
+Two stores split the work (ADR-0008): **ClickHouse** keeps the flight data
+(OLAP); **Postgres** — ClickHouse Cloud's managed Postgres, behind Drizzle in
+`packages/chat-store` — keeps the chat state (OLTP): the `UIMessage[]`
+transcript, the title, the owning visitor, and the live session state the
+transport needs after a reload (a session-scoped access token plus the SSE
+resume cursor).
+
+**Identity is one anonymous cookie.** `apps/web/proxy.ts` mints a
+`contrail_visitor` UUID (httpOnly, 1 year) on the first request; every sidebar
+query and token mint is scoped to it server-side. No accounts.
+
+**Writes ride the agent's lifecycle hooks**
+(`packages/jobs/src/trigger/contrail-agent.ts`): `onChatStart` creates the
+Conversation row; `onTurnStart` persists the transcript *before* streaming
+begins — awaited, so the user message is durable even if the tab dies
+mid-turn; `onTurnComplete` writes the final transcript plus the resume cursor
+in one transaction, so a refresh can never replay chunks on top of a persisted
+reply. After the first turn a deferred LLM call (`chat.defer`) refines the
+truncated seed title into a real one.
+
+**Recovery is three layers, one per failure mode:**
+
+| What happened | What recovers it |
+| --- | --- |
+| Refresh mid-stream | `useChat`'s `resume` reconnects to the Session's output stream; the persisted `lastEventId` skips chunks already applied — the answer keeps streaming where it was |
+| Continue yesterday's chat | The Trigger.dev Session outlives its runs: a new message boots a continuation run that rebuilds the model's context from Trigger's internal snapshot — Postgres only feeds the UI, never the model |
+| Same chat in two tabs | `multiTab` coordination: the second tab goes read-only with live message broadcast |
+
+Deleting a Conversation hard-deletes its rows and closes the Trigger Session
+(best-effort), stopping any in-flight generation first so no run keeps
+streaming to nobody.
+
 ## Honesty notes & limitations
 
 - **Interpolated positions.** FlightSwarm dots travel straight lines between
@@ -180,20 +218,25 @@ presets, flat/globe, day length).
 
 ## Running it
 
-Requirements: bun, a ClickHouse instance (Cloud or local), a Mapbox token, a
-Trigger.dev project.
+Requirements: bun, a ClickHouse instance (Cloud or local), a Postgres database
+for chat state (ours is ClickHouse Cloud's managed Postgres), a Mapbox token,
+a Trigger.dev project.
 
 ```sh
 bun install
 
-# 1. Database (packages/db — CLICKHOUSE_URL in .env.local, see .env.example)
+# 1. Flight data (packages/db — CLICKHOUSE_URL in .env.local, see .env.example)
 bun run migrate            # numbered SQL migrations, tracked in _migrations
 bun run seed:flights       # server-side Zenodo seed + all derived rebuilds
 
-# 2. Web (apps/web — needs CLICKHOUSE_URL and NEXT_PUBLIC_MAPBOX_TOKEN)
+# 2. Chat state (packages/chat-store — DATABASE_URL in .env)
+bun run push               # drizzle-kit push: conversations + chat_sessions
+
+# 3. Web (apps/web — CLICKHOUSE_URL, DATABASE_URL, NEXT_PUBLIC_MAPBOX_TOKEN)
 bun dev                    # chat at /, concepts at /playground
 
-# 3. Agent + ingestion (packages/jobs — Trigger.dev project)
+# 4. Agent + ingestion (packages/jobs — Trigger.dev project; DATABASE_URL must
+#    also exist in the Trigger environment — the persistence hooks run there)
 bunx trigger.dev@latest dev
 ```
 
@@ -205,7 +248,8 @@ Trigger.dev dashboard); the system prompt and model are versioned with
 
 - `CONTEXT.md` — the domain language (use these exact terms).
 - `docs/adr/` — architecture decision records, including why there's no ORM
-  (0003), how live ingestion is sourced (0006), and the derived-table +
-  interpolated-replay design behind the COVID analytics (0007).
+  on the ClickHouse side (0003), how live ingestion is sourced (0006), the
+  derived-table + interpolated-replay design behind the COVID analytics
+  (0007), and why chat state lives in Postgres behind Drizzle (0008).
 - `HANDBOOK.md` — hackathon rules, judging criteria and planning.
 - `packages/agent/README.md` — the agent's tools, prompt safety and invariant.

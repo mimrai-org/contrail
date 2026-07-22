@@ -24,13 +24,14 @@ import {
 
 import Link from "next/link";
 
+import { newChatId } from "../../lib/chat-id";
 import { Chat } from "../chat";
+import { ConversationSidebar } from "../conversation-sidebar";
 import { AsciiPlane } from "./ascii-plane";
 
 /** Same prompts the real chat suggests — the opening hands over to it. */
 const SUGGESTIONS = [
   "What's flying over Florida right now?",
-  "Show me the busiest routes today",
   "Track the highest aircraft in the sky",
   "Compare the best and worst moments of the COVID era",
 ];
@@ -107,13 +108,16 @@ function useEngineRumble(progress: MotionValue<number>) {
   return { on, toggle, stop };
 }
 
-export function Opening() {
+export function Opening({ visitorId }: { visitorId: string }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState("");
   const [locked, setLocked] = useState(false);
   // Once set, the journey chrome yields to the real chat; the text becomes
   // the visitor's first message.
   const [chatText, setChatText] = useState<string | null>(null);
+  // Minted at mount: the handover claims /chat/[id] for it, so a refresh
+  // lands on the persisted conversation instead of replaying the opening.
+  const [chatId] = useState(newChatId);
 
   const { scrollYProgress } = useScroll({
     target: trackRef,
@@ -179,6 +183,10 @@ export function Opening() {
     void animate(progress, 1, { duration: 0.8, ease: "easeInOut" });
     void animate(backdropFade, 0, { duration: 2, ease: "easeInOut" });
     stopSound();
+    // Shallow URL claim — no navigation, nothing remounts, the opening's
+    // dimmed sky stays behind the chat. Refresh/deep-link hits the real
+    // /chat/[id] page, which skips the opening entirely.
+    window.history.pushState(null, "", `/chat/${chatId}`);
     setChatText(text);
   };
 
@@ -242,15 +250,22 @@ export function Opening() {
           className="absolute inset-0 h-full w-full"
         />
 
-        {/* Powered-by credit — mirrors the nav on the opposite corner and,
-            like it, stays through the chat phase. */}
-        <span className="absolute bottom-9 left-6 z-40 hidden font-mono text-[11px] font-medium tracking-[0.25em] text-neutral-400 uppercase sm:block">
+        {/* Powered-by credit — journey chrome, retired with the handover
+            (the sky must be all the chat gets). */}
+        <motion.span
+          animate={{ opacity: inChat ? 0 : 1 }}
+          className="absolute bottom-9 left-6 z-40 hidden font-mono text-[11px] font-medium tracking-[0.25em] text-neutral-400 uppercase sm:block"
+        >
           powered by clickhouse &amp; trigger
-        </span>
+        </motion.span>
 
-        {/* Nav links — the one piece of journey chrome that stays clickable
-            all the way into the chat (z-40, above the chat overlay). */}
-        <nav className="absolute right-6 bottom-9 z-40 hidden items-center gap-3 font-mono text-[11px] font-medium tracking-[0.25em] uppercase sm:flex">
+        {/* Nav links — journey chrome too: they retire with the handover and
+            live on as icon buttons in the conversations drawer's footer. */}
+        <motion.nav
+          animate={{ opacity: inChat ? 0 : 1 }}
+          style={{ pointerEvents: inChat ? "none" : "auto" }}
+          className="absolute right-6 bottom-9 z-40 hidden items-center gap-3 font-mono text-[11px] font-medium tracking-[0.25em] uppercase sm:flex"
+        >
           <Link
             href="/docs"
             className="text-neutral-400 transition-colors hover:text-neutral-100"
@@ -277,7 +292,7 @@ export function Opening() {
           >
             playground
           </Link>
-        </nav>
+        </motion.nav>
 
         {/* Sound toggle — journey chrome, retired with the handover. */}
         <motion.div
@@ -402,10 +417,18 @@ export function Opening() {
             className="absolute inset-0 z-30"
           >
             <Chat
+              chatId={chatId}
+              visitorId={visitorId}
               initialText={chatText}
               onViewportScroll={(top) => chatScroll.set(top)}
             />
           </motion.div>
+        ) : null}
+
+        {/* Conversations trigger: enters with the chat, in the corner the
+            sound toggle vacates as the plane fades. */}
+        {inChat ? (
+          <ConversationSidebar activeChatId={chatId} appear="synced" />
         ) : null}
       </div>
     </div>

@@ -40,6 +40,7 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
+  useMessageScroller,
 } from "@repo/ui/components/message-scroller";
 import { cn } from "@repo/ui/lib/utils";
 
@@ -61,7 +62,10 @@ type ContrailMessage = InferChatUIMessage<typeof contrailAgent>;
  * agent's own type rather than redeclared, so the label/status shape cannot
  * drift from what @repo/agent writes.
  */
-type StepPart = Extract<ContrailMessage["parts"][number], { type: "data-step" }>;
+type StepPart = Extract<
+  ContrailMessage["parts"][number],
+  { type: "data-step" }
+>;
 
 const isStepPart = (part: ContrailMessage["parts"][number]): part is StepPart =>
   part.type === "data-step";
@@ -125,7 +129,21 @@ export type ChatProps = {
  * `onViewportScroll` reports the messages viewport's scrollTop, letting the
  * host parallax whatever it renders behind the chat.
  */
-export function Chat({
+export function Chat(props: ChatProps) {
+  // The provider wraps the whole column, not just the message list, so the
+  // composer — which lives below the scroller — can re-pin the follow before
+  // it appends a turn. autoScroll turns on stick-to-bottom: it starts in
+  // `following-bottom` and re-pins on every append and on the last message's
+  // growth while streaming, until the user scrolls up (which reveals the
+  // scroll-to-end button and releases the follow).
+  return (
+    <MessageScrollerProvider autoScroll>
+      <ChatColumn {...props} />
+    </MessageScrollerProvider>
+  );
+}
+
+function ChatColumn({
   chatId,
   visitorId,
   initialMessages,
@@ -181,13 +199,25 @@ export function Chat({
     aiStop();
   }, [transport, chatId, aiStop]);
 
-  // Every send funnels through here so read-only tabs stay silent — including
-  // component actions (Livemap clicks) and suggestion chips.
-  const ask = useCallback(
-    (message: { text: string }) => {
-      if (!isReadOnly) void sendMessage(message);
+  const { scrollToEnd } = useMessageScroller();
+
+  /**
+   * Every outbound turn, from wherever it came: the composer, a suggestion, or
+   * a click on an aircraft. Read-only tabs stay silent (multi-tab claim owns
+   * the send), and `scrollToEnd` is what makes the send re-pin: the scroller
+   * drops to `free-scrolling` on any wheel or touch-drag over the viewport —
+   * including one aimed at a map inside a message, which never moves the
+   * scroller and so never gets repaired by the scroll handler. Submitting is
+   * an unambiguous "show me the answer", so it re-pins before the append
+   * lands and the new message then scrolls itself into view.
+   */
+  const send = useCallback(
+    (text: string) => {
+      if (isReadOnly) return;
+      scrollToEnd({ behavior: "smooth" });
+      void sendMessage({ text });
     },
-    [isReadOnly, sendMessage],
+    [isReadOnly, scrollToEnd, sendMessage],
   );
 
   // The sidebar stops this chat before deleting it (see lib/chat-events.ts).
@@ -217,41 +247,35 @@ export function Chat({
         // here beyond the space itself.
         <div aria-hidden className="min-h-0 flex-1" />
       ) : (
-        // autoScroll turns on the primitive's stick-to-bottom: it starts in
-        // `following-bottom` and re-pins on every append and on the last
-        // message's growth while streaming, until the user scrolls up (which
-        // reveals the scroll-to-end button and releases the follow).
-        <MessageScrollerProvider autoScroll>
-          <MessageScroller className="min-h-0 flex-1">
-            <MessageScrollerViewport
-              onScroll={(event) =>
-                onViewportScroll?.(event.currentTarget.scrollTop)
-              }
-            >
-              <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-10 px-4 py-8">
-                {messages.map((message) => (
-                  <MessageScrollerItem key={message.id} messageId={message.id}>
-                    <ChatMessage
-                      message={message}
-                      streaming={busy}
-                      onAsk={ask}
-                    />
-                  </MessageScrollerItem>
-                ))}
-                {waiting ? (
-                  <MessageScrollerItem>
-                    <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                      {/* Pre-answer, no tool yet — the model is shaping. */}
-                      <StepOrb state="shaping" />
-                      Checking the sky…
-                    </span>
-                  </MessageScrollerItem>
-                ) : null}
-              </MessageScrollerContent>
-            </MessageScrollerViewport>
-            <MessageScrollerButton />
-          </MessageScroller>
-        </MessageScrollerProvider>
+        <MessageScroller className="min-h-0 flex-1">
+          <MessageScrollerViewport
+            onScroll={(event) =>
+              onViewportScroll?.(event.currentTarget.scrollTop)
+            }
+          >
+            <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-10 px-4 py-8">
+              {messages.map((message) => (
+                <MessageScrollerItem key={message.id} messageId={message.id}>
+                  <ChatMessage
+                    message={message}
+                    streaming={busy}
+                    onAsk={send}
+                  />
+                </MessageScrollerItem>
+              ))}
+              {waiting ? (
+                <MessageScrollerItem>
+                  <span className="flex items-center gap-2 text-sm text-muted-foreground">
+                    {/* Pre-answer, no tool yet — the model is shaping. */}
+                    <StepOrb state="shaping" />
+                    Checking the sky…
+                  </span>
+                </MessageScrollerItem>
+              ) : null}
+            </MessageScrollerContent>
+          </MessageScrollerViewport>
+          <MessageScrollerButton />
+        </MessageScroller>
       )}
 
       {/* `layout` animates the composer's slide from screen-center to the
@@ -270,7 +294,7 @@ export function Chat({
           busy={busy}
           readOnly={isReadOnly}
           onStop={stop}
-          onSend={(text) => ask({ text })}
+          onSend={send}
         />
         <AnimatePresence>
           {empty ? (
@@ -285,7 +309,7 @@ export function Chat({
                   variant="outline"
                   size="sm"
                   className="rounded-full font-normal text-muted-foreground"
-                  onClick={() => ask({ text: suggestion })}
+                  onClick={() => send(suggestion)}
                 >
                   {suggestion}
                 </Button>
@@ -376,7 +400,6 @@ function Composer({
   );
 }
 
-
 /**
  * The agent's progress lines for one turn (spec §7).
  *
@@ -408,7 +431,11 @@ function ProgressLines({ steps }: { steps: StepPart[] }) {
             ) : (
               <CheckIcon className="size-3.5 shrink-0 opacity-60" />
             )}
-            <span className={cn(step.data.status === "failed" && "text-destructive")}>
+            <span
+              className={cn(
+                step.data.status === "failed" && "text-destructive",
+              )}
+            >
               {step.data.label}
             </span>
           </motion.li>
@@ -445,7 +472,7 @@ function ChatMessage({
 }: {
   message: ContrailMessage;
   streaming: boolean;
-  onAsk: (message: { text: string }) => void;
+  onAsk: (text: string) => void;
 }) {
   // Assistant text arrives as one or more text parts; concatenate before
   // splitting so a fence spanning two chunks is still recognised.
@@ -462,7 +489,10 @@ function ChatMessage({
 
   // Typed by InferChatUIMessage: `data-step` and its shape both come from the
   // agent, so a change to StepData surfaces here as a type error.
-  const steps = useMemo(() => message.parts.filter(isStepPart), [message.parts]);
+  const steps = useMemo(
+    () => message.parts.filter(isStepPart),
+    [message.parts],
+  );
 
   if (message.role === "user") {
     return (
@@ -499,20 +529,35 @@ function ChatMessage({
           </Bubble>
         ) : null}
         {lang ? (
-          <Renderer
-            response={lang}
-            library={contrailLibrary}
-            // Re-parses on every chunk; completed lines render immediately and
-            // unresolved references fill in as their statements arrive.
-            isStreaming={streaming}
-            // Selections inside a component (clicking an aircraft) come back as
-            // an action and become an ordinary chat turn — no typing a callsign.
-            onAction={(event) => {
-              if (event.humanFriendlyMessage) {
-                onAsk({ text: event.humanFriendlyMessage });
-              }
-            }}
-          />
+          // A wheel or touch-drag inside a rendered component is aimed at that
+          // component — zooming a map, panning a chart — not at the message
+          // list. The scroller reads either event on its viewport as intent to
+          // stop following the bottom, and a gesture the scroller never
+          // actually moved leaves it stuck there, because only a real scroll
+          // re-pins it. Keeping those gestures from reaching the viewport is
+          // what stops "I zoomed the map" from silently meaning "I scrolled
+          // up". Native scrolling is untouched — this only stops React's
+          // synthetic bubble, so a wheel over a non-interactive part of a
+          // component still scrolls the list, and still re-pins on the way.
+          <div
+            onWheel={(event) => event.stopPropagation()}
+            onTouchMove={(event) => event.stopPropagation()}
+          >
+            <Renderer
+              response={lang}
+              library={contrailLibrary}
+              // Re-parses on every chunk; completed lines render immediately and
+              // unresolved references fill in as their statements arrive.
+              isStreaming={streaming}
+              // Selections inside a component (clicking an aircraft) come back as
+              // an action and become an ordinary chat turn — no typing a callsign.
+              onAction={(event) => {
+                if (event.humanFriendlyMessage) {
+                  onAsk(event.humanFriendlyMessage);
+                }
+              }}
+            />
+          </div>
         ) : null}
         {done ? (
           <MessageFooter className="px-0">

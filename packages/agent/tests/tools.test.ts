@@ -99,22 +99,36 @@ describe("describeWindowOverlap", () => {
   test("says nothing when the interval is fully inside the retained history", () => {
     expect(describeWindowOverlap(extent.from, extent.to, extent)).toBeNull();
     expect(
-      describeWindowOverlap("2026-07-20T14:00:00Z", "2026-07-20T15:00:00Z", extent),
+      describeWindowOverlap(
+        "2026-07-20T14:00:00Z",
+        "2026-07-20T15:00:00Z",
+        extent,
+      ),
     ).toBeNull();
   });
 
   test("says nothing has been recorded yet when the extent is null", () => {
-    const overlap = describeWindowOverlap("2026-07-20T14:00:00Z", "2026-07-20T15:00:00Z", null);
+    const overlap = describeWindowOverlap(
+      "2026-07-20T14:00:00Z",
+      "2026-07-20T15:00:00Z",
+      null,
+    );
     expect(overlap?.outcome).toBe("outside");
     expect(overlap?.note).toMatch(/no flight events have been detected yet/i);
   });
 
   test("flags an interval entirely outside, and forbids the 'found nothing' reading", () => {
-    const overlap = describeWindowOverlap("2026-07-18T13:00:00Z", "2026-07-18T18:00:00Z", extent);
+    const overlap = describeWindowOverlap(
+      "2026-07-18T13:00:00Z",
+      "2026-07-18T18:00:00Z",
+      extent,
+    );
     expect(overlap?.outcome).toBe("outside");
     // The distinction the whole check exists for.
     expect(overlap?.note).toMatch(/nothing recorded to\s+search/i);
-    expect(overlap?.note).toMatch(/not describe this as having found no anomalies/i);
+    expect(overlap?.note).toMatch(
+      /not describe this as having found no anomalies/i,
+    );
     // Names the observed range's bounds.
     expect(overlap?.note).toContain(extent.from);
   });
@@ -127,7 +141,11 @@ describe("describeWindowOverlap", () => {
 
   test("flags a straddling interval as partial rather than silently truncating", () => {
     // Starts before the earliest event (12:00 vs 13:00), ends inside.
-    const overlap = describeWindowOverlap("2026-07-20T12:00:00Z", "2026-07-20T15:00:00Z", extent);
+    const overlap = describeWindowOverlap(
+      "2026-07-20T12:00:00Z",
+      "2026-07-20T15:00:00Z",
+      extent,
+    );
     expect(overlap?.outcome).toBe("partial");
     expect(overlap?.note).toMatch(/only the overlapping part/i);
   });
@@ -141,7 +159,9 @@ describe("describeRegistrationBlock", () => {
   test("labels the US military block", () => {
     // Real addresses from the demo Window's ranked events.
     for (const address of ["ae089e", "ae0077", "ae10f2", "af0000", "afffff"]) {
-      expect(describeRegistrationBlock(address)).toMatch(/United States military/);
+      expect(describeRegistrationBlock(address)).toMatch(
+        /United States military/,
+      );
     }
   });
 
@@ -160,16 +180,31 @@ describe("describeRegistrationBlock", () => {
 });
 
 describe("tool surface", () => {
-  test("registers the three event tools alongside the summaries", () => {
+  test("registers the three event tools alongside the summaries and the lookup", () => {
     expect(Object.keys(tools).sort()).toEqual([
       "explainAnomaly",
       "findAnomalies",
       "getFlightTimeline",
+      "resolveAircraft",
       "summarizeAirlines",
       "summarizeAirspace",
       "summarizeCovidImpact",
       "summarizeRoutes",
     ]);
+  });
+
+  test("the callsign lookup is reachable without touching an event tool", () => {
+    // ADR-0009: for a while findAnomalies was the only tool whose result
+    // carried both a callsign and an icao24, so the agent ranked rarity in
+    // order to look up an address — and an aircraft that had done nothing
+    // unusual could not be drawn at all. The fix is structural, so it is
+    // asserted structurally: a lookup exists, and it is not an event tool.
+    const lookup = tools.resolveAircraft as { description?: string };
+    expect(lookup).toBeDefined();
+    expect(lookup.description ?? "").toMatch(/callsign/i);
+    expect(lookup.description ?? "").not.toMatch(
+      /percentile|ranking|anomal|unusual|rare/i,
+    );
   });
 
   test("no tool offers a way to ask for raw state vectors", () => {
@@ -178,7 +213,9 @@ describe("tool surface", () => {
     // them, the model cannot pull a path into its context by accident.
     for (const [name, spec] of Object.entries(tools)) {
       const description = (spec as { description?: string }).description ?? "";
-      expect(description.length, `${name} needs a description`).toBeGreaterThan(0);
+      expect(description.length, `${name} needs a description`).toBeGreaterThan(
+        0,
+      );
       expect(description).not.toMatch(/state vector|raw position|every point/i);
     }
   });
@@ -186,7 +223,11 @@ describe("tool surface", () => {
   test("event tools require an explicit interval, never defaulting to the Window", () => {
     // Defaulting would answer a different question than the one asked and
     // label it with the user's dates.
-    for (const name of ["findAnomalies", "getFlightTimeline", "explainAnomaly"] as const) {
+    for (const name of [
+      "findAnomalies",
+      "getFlightTimeline",
+      "explainAnomaly",
+    ] as const) {
       // `inputSchema` is typed as a FlexibleSchema, but every tool here builds
       // it from z.object(), so .shape is there at runtime.
       const { shape } = tools[name].inputSchema as unknown as {

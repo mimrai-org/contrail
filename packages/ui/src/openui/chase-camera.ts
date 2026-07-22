@@ -99,6 +99,16 @@ export interface FreeChaseOptions {
   behindMeters: number;
   /** How far above the aircraft's own altitude the eye sits, metres. */
   heightMeters: number;
+  /**
+   * Degrees the eye is swung around the aircraft from directly behind it,
+   * positive clockwise seen from above. 0 is the classic chase shot.
+   *
+   * The rig stays *aircraft-relative*: the offset is added to the flight
+   * bearing rather than being an absolute compass direction, so a viewer who
+   * swings round to the left wingtip keeps looking at the left wingtip through
+   * every turn the aircraft makes, instead of being swept back behind it.
+   */
+  azimuthOffset?: number;
 }
 
 /**
@@ -116,17 +126,19 @@ export interface FreeChaseOptions {
  */
 export function chaseFreeCamera(
   target: ChaseTarget3D,
-  { behindMeters, heightMeters }: FreeChaseOptions,
+  { behindMeters, heightMeters, azimuthOffset = 0 }: FreeChaseOptions,
 ): FreeChasePose {
-  const bearingRad = target.bearing * TO_RAD;
+  // The compass direction from the aircraft *to* the eye: opposite the travel
+  // bearing at rest, swung by the viewer's orbit offset. Adding 180 here is
+  // what used to be the two minus signs below.
+  const eyeBearingRad = (target.bearing + 180 + azimuthOffset) * TO_RAD;
   const cosLat = Math.cos(target.lat * TO_RAD);
 
-  // Behind = opposite the travel bearing, the mirror of the lookahead offset.
-  const dLat = -(behindMeters / METERS_PER_DEG_LAT) * Math.cos(bearingRad);
+  const dLat = (behindMeters / METERS_PER_DEG_LAT) * Math.cos(eyeBearingRad);
   const dLon =
     cosLat < 1e-6
       ? 0
-      : -(behindMeters / (METERS_PER_DEG_LAT * cosLat)) * Math.sin(bearingRad);
+      : (behindMeters / (METERS_PER_DEG_LAT * cosLat)) * Math.sin(eyeBearingRad);
 
   return {
     eye: {

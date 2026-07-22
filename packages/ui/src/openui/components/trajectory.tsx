@@ -4,6 +4,7 @@ import type { ComponentRenderProps } from "@openuidev/react-lang";
 import { Pause, Play, Video } from "lucide-react";
 import {
   MercatorCoordinate,
+  type CustomLayerInterface,
   type ExpressionSpecification,
   type LineLayerSpecification,
   type SymbolLayerSpecification,
@@ -44,6 +45,18 @@ import {
   seekTarget,
   type PlaybackSpeed,
 } from "@repo/ui/openui/playback";
+import {
+  attitudeBetween,
+  levelAttitude,
+  type AircraftAttitude,
+  type AttitudeSample,
+} from "@repo/ui/openui/aircraft-attitude";
+import type { AircraftLayerHandle } from "@repo/ui/openui/aircraft-layer";
+import { aircraftMesh } from "@repo/ui/openui/aircraft-geometry";
+import {
+  classifyTrack,
+  type KinematicClass,
+} from "@repo/ui/openui/kinematic-class";
 import { addPlaneImage, PLANE_IMAGE_ID } from "@repo/ui/openui/plane-icon";
 import {
   curveSpanCoordinates,
@@ -159,6 +172,30 @@ const KIND_UNIT: Record<EventKind, string> = {
 const PATH_COLOR = "#38bdf8";
 
 /**
+ * How the flown path is drawn in cinematic — the whole look, in one place.
+ *
+ * These are taste, not contract: nothing downstream depends on them and no
+ * claim rests on them, so tweak freely. The one thing they must not become is a
+ * lever for making the *aircraft* read bigger — the mesh is true-scale by
+ * ADR-0008's shared ruler, and thinning the annotation is the honest way to
+ * stop it swallowing the subject.
+ */
+const CINEMATIC_PATH = {
+  /** Line width in px. 2 is the top-down width; at chase range it swallows the aircraft. */
+  width: 0.2,
+  /** 0..1. Faded so the path recedes to annotation and the aircraft is the subject. */
+  opacity: 0.25,
+  /** Dash and gap, in multiples of `width` — so the pattern holds if the width changes. */
+  dash: [8, 6],
+} as const;
+
+/** The same three properties in the 2D top-down view, where the path is the subject. */
+const FLAT_PATH = {
+  width: 2,
+  opacity: 0.9,
+} as const;
+
+/**
  * The cinematic (chase-cam) camera pose and transition timings.
  *
  * Pitch is high but under Mapbox's 85° ceiling so the horizon and sky stay in
@@ -190,10 +227,87 @@ const TERRAIN_DEM_ID = "mapbox-dem";
  */
 const ALTITUDE_COVERAGE_GATE = 0.6;
 
-/** Horizontal distance the chase eye rides behind the aircraft, metres. */
-const CHASE_BEHIND_METERS = 1800;
+/**
+ * Horizontal distance the chase eye rides behind the aircraft, metres.
+ *
+ * Was 1800, tuned for the sprite — whose size is screen-constant, so it never
+ * had to frame a real object. The mesh is true-scale (a `jetlike` aircraft is
+ * genuinely 38 m long), and at 1.8 km that is a speck. Bringing the eye in is
+ * the honest fix; scaling the aircraft up would put a 300-metre airliner over
+ * 1:1 terrain, which is exactly the ruler ADR-0008 refused to bend. ADR-0010.
+ */
+const CHASE_BEHIND_METERS = 220;
 /** How far above the aircraft's own altitude the chase eye sits, metres. */
-const CHASE_HEIGHT_METERS = 700;
+const CHASE_HEIGHT_METERS = 75;
+
+/**
+ * The viewer's orbit around the aircraft: a rig, not a camera position.
+ *
+ * `azimuth` is measured from directly behind the aircraft and `elevation` from
+ * its horizon, so the whole rig is aircraft-relative — swing round to a wingtip
+ * and you keep that wingtip through every turn, rather than being swept back
+ * behind the aircraft the moment it banks.
+ */
+interface OrbitRig {
+  /** Degrees around the aircraft from directly behind, clockwise from above. */
+  azimuth: number;
+  /** Degrees above the aircraft's horizon. */
+  elevation: number;
+  /** Horizontal distance from the aircraft, metres. */
+  distance: number;
+}
+
+/** The elevation the chase opens at, derived from the tuned behind/height pair. */
+const DEFAULT_ELEVATION =
+  (Math.atan2(CHASE_HEIGHT_METERS, CHASE_BEHIND_METERS) * 180) / Math.PI;
+
+/**
+ * How many wingspans back the shot opens at.
+ *
+ * A fixed metre distance frames one aircraft and misses the rest: 220 m suits a
+ * 34 m jet and turns an 11 m light aircraft into a speck, which is what the
+ * first cinematic screenshot showed. Framing in *spans* holds the aircraft at a
+ * constant size on screen while its metres stay true — the mesh is never
+ * scaled, only the camera moves. 6.5 spans is the 220 m the jet was tuned at.
+ */
+const FRAMING_SPANS = 6.5;
+
+/** The opening rig for an aircraft — the jet's framing when there is no class. */
+function defaultOrbit(kinematicClass: KinematicClass | null): OrbitRig {
+  const span = kinematicClass ? aircraftMesh(kinematicClass).span : 34;
+  return {
+    azimuth: 0,
+    elevation: DEFAULT_ELEVATION,
+    distance: clamp(
+      span * FRAMING_SPANS,
+      ORBIT_MIN_DISTANCE,
+      ORBIT_MAX_DISTANCE,
+    ),
+  };
+}
+
+/**
+ * Orbit limits.
+ *
+ * The near limit keeps the aircraft outside the camera's near plane; the far
+ * limit stops a zoom-out from becoming an ordinary map at a strange angle. The
+ * elevation floor stays just above the horizon, because below it the eye ends
+ * up under the aircraft looking through terrain.
+ */
+const ORBIT_MIN_DISTANCE = 60;
+const ORBIT_MAX_DISTANCE = 6000;
+const ORBIT_MIN_ELEVATION = -25;
+const ORBIT_MAX_ELEVATION = 75;
+/** Degrees of swing per pixel dragged, and per pixel for elevation. */
+const ORBIT_DEGREES_PER_PIXEL = 0.3;
+/** One wheel notch is a fixed *ratio* of the distance, so zoom feels the same
+ *  close in as far out. */
+const ORBIT_ZOOM_PER_WHEEL_UNIT = 0.0015;
+
+/** Bounds a value to `[low, high]`. */
+function clamp(value: number, low: number, high: number): number {
+  return Math.min(Math.max(value, low), high);
+}
 
 /**
  * The Mapbox `line-z-offset` expression that reads a feature's own 128-sample
@@ -293,6 +407,18 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
   // so entering is a single light camera move, not a style reload.
   const [cinematic, setCinematic] = useState(false);
 
+  // Whether the 3D mesh has *provably completed a frame*. The sprite retires on
+  // this and on nothing earlier: a resolved dynamic import, or an added layer,
+  // is not evidence that anything drew. Same doctrine as `planeReady` above,
+  // one layer up. ADR-0010.
+  const [meshReady, setMeshReady] = useState(false);
+
+  // Where the viewer has walked to around the aircraft. Lives in state rather
+  // than a ref because the follow effect has to re-run when it changes — a
+  // paused replay must still respond to a drag, and while paused the marker
+  // (the follow's other dependency) is not moving.
+  const [orbit, setOrbit] = useState<OrbitRig>(() => defaultOrbit(null));
+
   // The raw mapbox-gl instance, for the imperative camera work `easeTo`/
   // `jumpTo`/`setTerrain` need — react-map-gl's declarative props cannot drive
   // a per-frame follow.
@@ -302,6 +428,9 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
   // tear the camera. A ref, not state: it gates a frame-rate effect and must
   // not itself trigger renders.
   const followReady = useRef(false);
+  // The element the orbit gestures listen on — the map's own container, so a
+  // drag anywhere over the map moves the rig.
+  const mapShell = useRef<HTMLDivElement>(null);
 
   // Torn down on unmount so a Trajectory that disappears mid-drag does not
   // leave window listeners behind — the same class of leak as an orphaned
@@ -369,6 +498,14 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
   );
   const altitudeMode =
     path.length > 1 && elevated.coverage >= ALTITUDE_COVERAGE_GATE;
+
+  // How this aircraft *flew*, summarised over the whole track — the only thing
+  // the mesh's shape is allowed to vary on, because `states` carries no
+  // typecode and three shapes would otherwise read as a claim about aircraft
+  // type nobody can support (ADR-0010). Computed once per track, never per
+  // frame: per-frame the same airliner would be `lightlike` on final and
+  // `jetlike` at cruise, and the mesh would pop mid-replay.
+  const kinematicClass = useMemo(() => classifyTrack(path), [path]);
 
   const pathGeojson = useMemo(
     () => ({
@@ -502,8 +639,11 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
       const pose = chaseFreeCamera(
         { ...marker, alt: markerAlt ?? 0 },
         {
-          behindMeters: CHASE_BEHIND_METERS,
-          heightMeters: CHASE_HEIGHT_METERS,
+          behindMeters: orbit.distance,
+          // Elevation is an angle, so the eye rises as it retreats and the
+          // framing holds at every zoom instead of flattening as you pull out.
+          heightMeters: orbit.distance * Math.tan((orbit.elevation * Math.PI) / 180),
+          azimuthOffset: orbit.azimuth,
         },
       );
       const camera = map.getFreeCameraOptions();
@@ -521,7 +661,194 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
     }
 
     map.jumpTo(chaseCamera(marker, { zoom: CHASE_ZOOM, pitch: CHASE_PITCH }));
-  }, [cinematic, marker, markerAlt, altitudeMode]);
+  }, [cinematic, marker, markerAlt, altitudeMode, orbit]);
+
+  // ------------------------------------------------------------ orbit rig
+
+  /**
+   * Drag to swing around the aircraft, wheel to close in or pull out — and both
+   * while the replay is running.
+   *
+   * Mapbox's own gestures are turned off in cinematic (see the `Map` props):
+   * they move a *map* camera, which the follow overwrites on the very next
+   * frame, so leaving them on produces a fight the user always loses. These
+   * handlers instead move the rig the follow reads from, which is why they work
+   * identically paused and playing.
+   *
+   * Native listeners rather than React props because the wheel handler must
+   * call `preventDefault` to stop the page scrolling, and React's wheel
+   * listeners are passive.
+   */
+  useEffect(() => {
+    const shell = mapShell.current;
+    if (!shell || !cinematic || !altitudeMode) return;
+
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      setOrbit((current) => ({
+        ...current,
+        distance: clamp(
+          // Exponential, so a notch is the same *proportion* of the distance at
+          // 80 m as at 3 km. Linear zoom is unusable at one end or the other.
+          current.distance * Math.exp(event.deltaY * ORBIT_ZOOM_PER_WHEEL_UNIT),
+          ORBIT_MIN_DISTANCE,
+          ORBIT_MAX_DISTANCE,
+        ),
+      }));
+    };
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      let lastX = event.clientX;
+      let lastY = event.clientY;
+
+      const onMove = (move: PointerEvent) => {
+        const dx = move.clientX - lastX;
+        const dy = move.clientY - lastY;
+        lastX = move.clientX;
+        lastY = move.clientY;
+        setOrbit((current) => ({
+          ...current,
+          // Dragging right swings the camera left around the aircraft, so the
+          // aircraft appears to turn with the drag — the direct-manipulation
+          // convention every orbit control uses.
+          azimuth: current.azimuth - dx * ORBIT_DEGREES_PER_PIXEL,
+          elevation: clamp(
+            current.elevation + dy * ORBIT_DEGREES_PER_PIXEL,
+            ORBIT_MIN_ELEVATION,
+            ORBIT_MAX_ELEVATION,
+          ),
+        }));
+      };
+      const onUp = () => {
+        globalThis.removeEventListener("pointermove", onMove);
+        globalThis.removeEventListener("pointerup", onUp);
+      };
+      globalThis.addEventListener("pointermove", onMove);
+      globalThis.addEventListener("pointerup", onUp);
+    };
+
+    shell.addEventListener("wheel", onWheel, { passive: false });
+    shell.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      shell.removeEventListener("wheel", onWheel);
+      shell.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [cinematic, altitudeMode]);
+
+  // Leaving cinematic returns the rig to the shot the mode opens on, so the
+  // next entry is the composed chase view rather than wherever the last session
+  // happened to leave the camera.
+  useEffect(() => {
+    if (!cinematic) setOrbit(defaultOrbit(kinematicClass));
+  }, [cinematic, kinematicClass]);
+
+  // ---------------------------------------------------------------- 3D mesh
+
+  // Whether this replay has earned a mesh. Altitude mode only: below ADR-0008's
+  // coverage gate the ground is 1.4x exaggerated, so a true-metre aircraft
+  // would share no ruler with it, and the draped fallback stays byte-for-byte
+  // the sprite it always was. A track with no Kinematic Class has nothing
+  // honest to draw, so it keeps the sprite too.
+  const meshMode = cinematic && altitudeMode && kinematicClass != null;
+
+  // The mesh's orientation, derived frame to frame from the *drawn* curve —
+  // never from raw `heading`, which is null-prone and wraps at 0/360. Held in a
+  // ref rather than state: it changes sixty times a second and nothing renders
+  // off it, so putting it in state would re-render the whole component per
+  // frame to move a matrix.
+  const attitude = useRef<AircraftAttitude>(levelAttitude(0));
+  const previousSample = useRef<AttitudeSample | null>(null);
+  const aircraftLayer = useRef<AircraftLayerHandle | null>(null);
+
+  // Load, add and tear down the custom layer. The dynamic import is what keeps
+  // three.js out of the bundle of a component whose default view is a flat 2D
+  // map; it resolves comfortably inside the 1600 ms entry transition.
+  useEffect(() => {
+    if (!meshMode || !kinematicClass) return;
+    const map = mapRef.current?.getMap();
+    if (!map) return;
+
+    let cancelled = false;
+    const canvas = map.getCanvas();
+    // A lost context resolves nothing and throws nothing — it simply stops
+    // drawing. Restoring the sprite is the only way that failure stays visible
+    // as "degraded" rather than as "playback is broken".
+    const onContextLost = () => setMeshReady(false);
+    canvas.addEventListener("webglcontextlost", onContextLost);
+
+    void import("@repo/ui/openui/aircraft-layer").then(({ createAircraftLayer }) => {
+      if (cancelled) return;
+      const handle = createAircraftLayer(
+        (lngLat, altitude) => MercatorCoordinate.fromLngLat(lngLat, altitude),
+        kinematicClass,
+      );
+      aircraftLayer.current = handle;
+      // The handle's layer is structurally a CustomLayerInterface; the cast is
+      // only because `aircraft-layer.ts` declares its shape without importing
+      // mapbox types, so it stays as dependency-light as the modules beside it.
+      map.addLayer(handle.layer as unknown as CustomLayerInterface);
+      // Retire the sprite only once a frame has actually completed.
+      void handle.firstRender.then(() => {
+        if (!cancelled) setMeshReady(true);
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      canvas.removeEventListener("webglcontextlost", onContextLost);
+      setMeshReady(false);
+      // The layer id is read off the handle rather than imported: importing the
+      // constant would drag three.js back into the static bundle and undo the
+      // whole point of the dynamic import above.
+      const handle = aircraftLayer.current;
+      aircraftLayer.current = null;
+      if (handle && map.getLayer(handle.layer.id)) map.removeLayer(handle.layer.id);
+    };
+  }, [meshMode, kinematicClass]);
+
+  // Feed the layer a pose each frame, and derive the attitude from the step the
+  // marker just took. Bank comes out of the drawn curve's turn rate under the
+  // coordinated-turn relation, which is what makes a detected `orbit` look like
+  // an orbit instead of a wings-level aircraft going round in circles.
+  useEffect(() => {
+    const handle = aircraftLayer.current;
+    if (!handle) return;
+    if (!marker) {
+      handle.setPose(null);
+      return;
+    }
+
+    const sample: AttitudeSample = {
+      lon: marker.lon,
+      lat: marker.lat,
+      alt: markerAlt ?? 0,
+      bearing: marker.bearing,
+      ts: clock,
+    };
+    const previous = previousSample.current;
+    attitude.current = previous ? attitudeBetween(previous, sample) : levelAttitude(sample.bearing);
+    previousSample.current = sample;
+
+    handle.setPose({
+      lon: sample.lon,
+      lat: sample.lat,
+      alt: sample.alt,
+      attitude: attitude.current,
+    });
+  }, [marker, markerAlt, clock]);
+
+  // A track that changes class mid-session (a new address, a new window) swaps
+  // the geometry in place rather than tearing the layer down and re-importing.
+  useEffect(() => {
+    if (kinematicClass) aircraftLayer.current?.setKinematicClass(kinematicClass);
+  }, [kinematicClass]);
+
+  // Leaving cinematic or dropping below the gate must forget the last step, or
+  // re-entering would bank the aircraft off a stale sample from minutes ago.
+  useEffect(() => {
+    if (!meshMode) previousSample.current = null;
+  }, [meshMode]);
 
   const markerGeojson = useMemo(
     () => ({
@@ -814,11 +1141,49 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
   // height of the ground below. So the elevated marker is a *distinct* layer,
   // created fresh with the sea reference baked in rather than hot-patched.
   const markerElevated = cinematic && altitudeMode;
+
+  /**
+   * Path line widths, thinned once the camera is metres from the aircraft.
+   *
+   * Two is a good top-down width and a bad close-up one: at 220 m the ribbon
+   * swallows a true-scale aircraft, which is what the first cinematic screenshot
+   * showed. Thinning the *line* rather than inflating the *aircraft* is the only
+   * honest lever — a line width is pure cartography and asserts nothing, while
+   * the mesh's metres are a claim ADR-0008's shared ruler depends on.
+   */
+  /**
+   * The path's look, switched as one between cinematic and the 2D view.
+   *
+   * All three properties move together and are gated on `cinematic` rather than
+   * on `meshMode`, so the draped fallback (below ADR-0008's coverage gate) gets
+   * the same treatment: it is the same shot, just without the altitude, and a
+   * solid opaque ribbon there would compete with the aircraft exactly as it did
+   * before. The numbers all live in `CINEMATIC_PATH` above.
+   */
+  const pathDashed = cinematic;
+  const pathWidth = pathDashed ? CINEMATIC_PATH.width : FLAT_PATH.width;
+  const pathOpacity = pathDashed ? CINEMATIC_PATH.opacity : FLAT_PATH.opacity;
+  // `line-cap` drops to butt when dashed: round caps extend each dash by half a
+  // width at both ends, which at these widths closes the gaps back into a solid
+  // line with a ripple in it.
+  const pathDash: Partial<LineLayerSpecification["paint"]> = pathDashed
+    ? { "line-dasharray": [...CINEMATIC_PATH.dash] }
+    : {};
+
+  /** The lit Event span stays solid — against a dashed base, that is what makes
+   *  a detected orbit or climb read as *lit* rather than as more path. */
+  const litSpanWidth = meshMode ? 2.5 : 5;
   // Same split the line uses, but for the symbol: reference is layout, offset is
   // paint. `symbol-elevation-reference: "sea"` puts the plane at true MSL, the
   // same datum line-z-offset uses, so plane and ribbon share one height.
-  const markerElevationLayout: Partial<SymbolLayerSpecification["layout"]> =
-    markerElevated ? { "symbol-elevation-reference": "sea" } : {};
+  const markerElevationLayout: Partial<SymbolLayerSpecification["layout"]> = {
+    ...(markerElevated ? { "symbol-elevation-reference": "sea" as const } : {}),
+    // Hidden only while the mesh is provably drawing. Two aircraft in one spot,
+    // one of them flat, is the failure this guards; so is an empty sky when the
+    // mesh silently never arrives. `meshReady` is the completed-frame fact, so
+    // both are impossible. ADR-0010.
+    visibility: meshReady ? ("none" as const) : ("visible" as const),
+  };
   const markerElevationPaint: Partial<SymbolLayerSpecification["paint"]> =
     markerElevated ? { "symbol-z-offset": ["get", "alt"] } : {};
 
@@ -878,7 +1243,7 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
   return (
     <Card className="overflow-hidden py-0">
       <CardContent className="p-0">
-        <div className="relative h-[380px] w-full">
+        <div ref={mapShell} className="relative h-[380px] w-full">
           {loading ? (
             <Skeleton className="absolute inset-0" />
           ) : error ? (
@@ -907,6 +1272,15 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
               // Mapbox's own ceiling; the chase pose sits under it so the sky
               // stays in frame rather than the camera going fully horizontal.
               maxPitch={85}
+              // Mapbox's own gestures are off while the chase owns the camera.
+              // They drive a map camera the follow overwrites on the next
+              // frame, so leaving them on is a fight the user always loses —
+              // and in altitude mode the orbit rig replaces them outright.
+              dragPan={!cinematic}
+              dragRotate={!cinematic}
+              scrollZoom={!cinematic}
+              touchZoomRotate={!cinematic}
+              doubleClickZoom={!cinematic}
               interactiveLayerIds={["trajectory-events"]}
               onLoad={(event: MapEvent) => {
                 void addPlaneImage(event.target).then(setPlaneReady);
@@ -973,14 +1347,15 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
                   id="trajectory-path"
                   type="line"
                   layout={{
-                    "line-cap": "round",
+                    "line-cap": pathDashed ? "butt" : "round",
                     "line-join": "round",
                     ...lineElevation,
                   }}
                   paint={{
                     "line-color": PATH_COLOR,
-                    "line-width": 2,
-                    "line-opacity": 0.9,
+                    "line-width": pathWidth,
+                    "line-opacity": pathOpacity,
+                    ...pathDash,
                   }}
                 />
               </Source>
@@ -1005,7 +1380,7 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
                   }}
                   paint={{
                     "line-color": ["get", "color"],
-                    "line-width": 5,
+                    "line-width": litSpanWidth,
                     "line-opacity": 0.55,
                     "line-blur": 1,
                   }}

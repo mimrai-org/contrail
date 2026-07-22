@@ -8,8 +8,13 @@ export interface OpenSkyAccount {
   clientSecret: string;
 }
 
+/** Con OPENSKY_BASE_URL, api y auth salen por el mismo proxy del homeserver,
+ * que enruta por prefijo /api|/auth (OpenSky bloquea IPs de datacenter). */
 export const TOKEN_URL =
-  "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token";
+  (process.env.OPENSKY_BASE_URL ?? "https://auth.opensky-network.org").replace(
+    /\/+$/,
+    "",
+  ) + "/auth/realms/opensky-network/protocol/openid-connect/token";
 
 /** OAuth rejection that points at the credential itself (400/401/403): the
  * caller must report it to the account-health policy instead of counting it

@@ -3,7 +3,13 @@ import { fetchWithRetry } from "./http";
 import type { RawStateVector } from "./map-states";
 import { parseStatesBody } from "./parse";
 
-const STATES_URL = "https://opensky-network.org/api/states/all";
+/** OPENSKY_BASE_URL redirige la salida al proxy del homeserver (OpenSky
+ * bloquea las IPs de datacenter, ADR-0006); sin ella, el host real. */
+const STATES_URL =
+  (process.env.OPENSKY_BASE_URL ?? "https://opensky-network.org").replace(
+    /\/+$/,
+    "",
+  ) + "/api/states/all";
 
 export type StatesResult =
   | {

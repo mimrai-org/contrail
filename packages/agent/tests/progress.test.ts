@@ -53,4 +53,42 @@ describe("withProgress degrades rather than crashing", () => {
     const wrapped = withProgress({ notATool: echo });
     expect(wrapped.notATool).toBe(echo);
   });
+
+  // Regression: summarizeRoutes returns `routes` as the distinct-route COUNT.
+  // The finish formatter once read it as a list and crashed on .length —
+  // which converted every successful routes query into a failed tool call,
+  // found only when a live turn finally exercised the tool end to end.
+  test("summarizeRoutes' real result shape survives its finish formatter", async () => {
+    const routesTool = tool({
+      description: "test",
+      inputSchema: z.object({}),
+      execute: async () => ({
+        routes: 1_582_189,
+        flights: 33_837_538,
+        top: [{ origin: "YSSY", destination: "YMML", flights: 44_802 }],
+        scanBadge: "3.2M routes scanned · 128 ms · ClickHouse",
+      }),
+    });
+    const wrapped = withProgress({ summarizeRoutes: routesTool });
+    const result = await wrapped.summarizeRoutes.execute!({}, options);
+    expect(field(result, "routes")).toBe(1_582_189);
+  });
+
+  // The general property behind that regression: a finish formatter tripping
+  // over a result shape is decoration failing, and decoration must never fail
+  // the turn. `airlines` as a number sends n() an undefined .length.
+  test("a finish formatter crash degrades instead of failing the tool", async () => {
+    const hostile = tool({
+      description: "test",
+      inputSchema: z.object({}),
+      execute: async () => ({ airlines: 42 }),
+    });
+    const wrapped = withProgress({ summarizeAirlines: hostile });
+    const result = await wrapped.summarizeAirlines.execute!({}, options);
+    expect(field(result, "airlines")).toBe(42);
+  });
 });
+
+function field(result: unknown, key: string): unknown {
+  return (result as Record<string, unknown>)[key];
+}

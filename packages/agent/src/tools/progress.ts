@@ -125,8 +125,10 @@ const STEPS: Record<string, Step> = {
   summarizeRoutes: {
     start: () => "Reading the route network",
     finish: (result) => {
-      const routes = field<unknown[]>(result, "routes");
-      return withScan(routes ? `Read ${n(routes.length)} routes` : "Read the route network", result);
+      // `routes` is the distinct-route COUNT (route_stats aggregate), not a
+      // list — reading .length here is what silently failed every routes turn.
+      const routes = field<number>(result, "routes");
+      return withScan(routes ? `Read ${n(routes)} routes` : "Read the route network", result);
     },
   },
 
@@ -198,10 +200,22 @@ export function withProgress<T extends ToolSet>(tools: T): T {
               const result = await execute(args, options);
               // Falls back to the start label so a step always resolves; an
               // orphaned "running" line is the one outcome the criteria forbid.
-              const label = step.finish?.(result) ?? step.start(args);
+              let label: string;
+              try {
+                label = step.finish?.(result) ?? step.start(args);
+              } catch {
+                // A finish formatter reading a stale result shape must degrade
+                // to the start label, not convert a successful tool call into
+                // a failed turn — the same invariant write() holds for itself.
+                label = step.start(args);
+              }
               await write(id, { label, status: "done", tool: name });
               return result;
             } catch (error) {
+              // The worker log gets the real error; without this line a red
+              // step in the UI is undiagnosable, because the AI SDK sanitises
+              // tool errors to "An error occurred." before they persist.
+              console.error(`[tools] ${name} failed`, error);
               // A failure has to be visible as a failure, not a line that
               // spins forever. The message is deliberately not included — it
               // can carry query text and connection details.

@@ -1,6 +1,6 @@
 import { AbortTaskRunError, logger, metadata, schemaTask } from "@trigger.dev/sdk";
 import { z } from "zod";
-import { DEMO_WINDOW, clickhouse, rebuildFlightEvents } from "@repo/db";
+import { clickhouse, currentWindow, rebuildFlightEvents } from "@repo/db";
 
 /**
  * Detection as a durable task rather than a script (spec §7): it gives the
@@ -17,11 +17,18 @@ export const DETECT_TASK_ID = "detect-flight-events";
 export const detectFlightEvents = schemaTask({
   id: DETECT_TASK_ID,
   schema: z.object({
-    /** Defaults to the Window, so a bare trigger from the dashboard rebuilds
-     * exactly what the demo reads. Never hard-code these dates — the Window is
-     * defined once, in @repo/db. */
-    from: z.string().default(DEMO_WINDOW.from),
-    to: z.string().default(DEMO_WINDOW.to),
+    /** Omit both to detect over the rolling lookback (`currentWindow(now)`) —
+     * what the scheduled trigger and a bare dashboard run do, so `flight_events`
+     * tracks live airspace. Pass an explicit interval to re-detect a specific
+     * span. Resolved in the run body, not as a schema default, because the
+     * default has to be evaluated at run time, not when the task module loads.
+     * Never hard-code the dates — the lookback is defined once, in @repo/db. */
+    from: z.string().optional(),
+    to: z.string().optional(),
+    /** "append" (default) accumulates into the retained history; "replace"
+     * EXCHANGEs a fresh table into place, discarding all prior events — for a
+     * clean wipe while tuning detector thresholds. See RebuildFlightEventsParams. */
+    mode: z.enum(["append", "replace"]).default("append"),
   }),
   /**
    * An EXPLICITLY NAMED queue, and the name is the whole point.
@@ -36,7 +43,8 @@ export const detectFlightEvents = schemaTask({
    *
    * The limit of 1 is also a correctness requirement in its own right: two
    * concurrent rebuilds would race on the same `flight_events_staging` table,
-   * and the loser would EXCHANGE a half-built table into place.
+   * and the loser would publish a half-built staging table (whether it swaps or
+   * appends).
    */
   queue: { name: "detection", concurrencyLimit: 1 },
   machine: "micro",
@@ -47,12 +55,21 @@ export const detectFlightEvents = schemaTask({
   // one retry, not three.
   retry: { maxAttempts: 2 },
   run: async (payload) => {
-    logger.info("Rebuilding flight_events", payload);
+    // A rolling default resolved at run time: an omitted interval means "the
+    // last WINDOW_LOOKBACK_HOURS as of now", which is what keeps flight_events
+    // fresh. An explicit payload (threshold tuning, backfill) wins.
+    const fallback = currentWindow(Date.now());
+    const interval = {
+      from: payload.from ?? fallback.from,
+      to: payload.to ?? fallback.to,
+    };
+    logger.info("Rebuilding flight_events", { ...interval, mode: payload.mode });
 
     let result;
     try {
       result = await rebuildFlightEvents(clickhouse(), {
-        ...payload,
+        ...interval,
+        mode: payload.mode,
         onDetector: (stat) => {
           // Per-detector, as it lands, so tuning is legible from the dashboard
           // without waiting for the whole rebuild.
@@ -69,8 +86,8 @@ export const detectFlightEvents = schemaTask({
         throw new AbortTaskRunError(error.message);
       }
       // Anything else fails the run loudly. `flight_events` is untouched —
-      // the EXCHANGE never happened — and the partial staging table is left
-      // behind as evidence.
+      // the publish (append or swap) never happened — and the partial staging
+      // table is left behind as evidence.
       logger.error("Detection failed; flight_events left unchanged", {
         error: error instanceof Error ? error.message : String(error),
       });
@@ -78,14 +95,22 @@ export const detectFlightEvents = schemaTask({
     }
 
     if (result.emptyKinds.length > 0) {
-      // Not a failure: a detector CAN legitimately find nothing over a narrow
-      // interval. Over the Window it almost certainly means a threshold was
-      // tuned into uselessness, which is worth saying out loud rather than
-      // leaving as a zero in a table.
-      logger.warn("Some detectors produced no Events — check their thresholds", {
-        emptyKinds: result.emptyKinds,
-        ...payload,
-      });
+      // Not a failure, and over a live rolling Window not even a surprise:
+      // genuinely quiet skies produce no orbits or sharp turns for a stretch.
+      // Logged at info, not warn — the only shape worth alarm is EVERY kind
+      // empty, run after run, which points at thin or stalled ingestion rather
+      // than a calm afternoon. That pattern is visible in the dashboard without
+      // crying wolf on each quiet tick.
+      const allEmpty = result.emptyKinds.length === result.stats.length;
+      // Call on `logger` directly — the Trigger logger's methods rely on their
+      // `this`, so hoisting one into a variable (`const log = logger.warn`)
+      // detaches it and crashes on `this._LoggerAPI`.
+      const fields = { emptyKinds: result.emptyKinds, allEmpty, ...interval };
+      if (allEmpty) {
+        logger.warn("Some detectors produced no Events", fields);
+      } else {
+        logger.info("Some detectors produced no Events", fields);
+      }
     }
 
     logger.info("flight_events published", {

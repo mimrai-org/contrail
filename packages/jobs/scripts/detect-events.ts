@@ -1,5 +1,5 @@
 import { runs, tasks } from "@trigger.dev/sdk";
-import { DEMO_WINDOW } from "@repo/db";
+import { currentWindow } from "@repo/db";
 import type { detectFlightEvents } from "../src/trigger/detect-flight-events";
 import { DETECT_TASK_ID } from "../src/trigger/detect-flight-events";
 
@@ -10,22 +10,29 @@ import { DETECT_TASK_ID } from "../src/trigger/detect-flight-events";
  * task code never leaks into this script's bundle. Requires TRIGGER_SECRET_KEY
  * in the environment (bun loads .env from this directory automatically).
  *
- *   bun run scripts/detect-events.ts                     # the demo Window
+ *   bun run scripts/detect-events.ts                     # rolling lookback, appended to history
  *   bun run scripts/detect-events.ts <from> <to>         # any ISO 8601 interval
+ *   bun run scripts/detect-events.ts --replace           # wipe history, rebuild fresh
  *
- * Re-running is safe: the task EXCHANGEs a freshly built table into place
- * rather than appending, so there is no such thing as running it twice too
- * many times.
+ * Default mode APPENDS into the retained history and dedups, so re-running is
+ * safe — an Event already on record is collapsed, never doubled. Pass --replace
+ * to EXCHANGE a fresh table into place instead (discards all prior events),
+ * which is what you want when tuning detector thresholds.
  */
 
-const [from = DEMO_WINDOW.from, to = DEMO_WINDOW.to] = process.argv.slice(2);
-const watch = !process.argv.includes("--no-wait");
+const rollingWindow = currentWindow(Date.now());
+const flags = new Set(process.argv.slice(2).filter((a) => a.startsWith("--")));
+const positional = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+const [from = rollingWindow.from, to = rollingWindow.to] = positional;
+const mode = flags.has("--replace") ? "replace" : "append";
+const watch = !flags.has("--no-wait");
 
 const handle = await tasks.trigger<typeof detectFlightEvents>(DETECT_TASK_ID, {
   from,
   to,
+  mode,
 });
-console.log(`Detection enqueued: ${handle.id}  (${from} .. ${to})`);
+console.log(`Detection enqueued: ${handle.id}  (${from} .. ${to}, ${mode})`);
 
 if (!watch) process.exit(0);
 

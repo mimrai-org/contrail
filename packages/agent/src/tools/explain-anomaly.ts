@@ -1,6 +1,5 @@
 import {
   ALTITUDE_FLOOR_M,
-  DEMO_WINDOW,
   describeRegistrationBlock,
   MAGNITUDE_UNITS,
   queryAnomalyRanking,
@@ -86,8 +85,8 @@ export const explainAnomaly = tool({
           "signal, so behaviour there is not examined at all.",
         "This is a kinematic measurement — what the aircraft did. It is not evidence " +
           "of why, of intent, or of mission.",
-        `Comparison population is the interval ${from} to ${to}, inside the data ` +
-          `Window (${DEMO_WINDOW.from} to ${DEMO_WINDOW.to}).`,
+        `Comparison population is the interval ${from} to ${to}, inside the rolling ` +
+          `data Window (approximately the last few hours of live airspace).`,
       ],
 
       scanBadge: ranking.scanBadge,

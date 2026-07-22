@@ -4,7 +4,7 @@ import {
   MAX_INTERVAL_SECONDS,
   resolveTimeWindow,
 } from "../src/queries/validate";
-import { DEMO_WINDOW } from "../src/window";
+import { currentWindow } from "../src/window";
 
 describe("assertInterval", () => {
   test("parses an ISO pair into half-open epoch seconds", () => {
@@ -120,18 +120,17 @@ describe("resolveTimeWindow", () => {
   });
 });
 
-describe("DEMO_WINDOW", () => {
+describe("the rolling Window", () => {
+  // Pinned instant: the invariants must hold at every "now", so the choice of
+  // clock is irrelevant — fixing it just keeps the test deterministic.
+  const window = currentWindow(Date.parse("2026-07-20T18:00:00Z"));
+
   test("is a valid interval the read layer can resolve", () => {
-    const window = resolveTimeWindow(
-      { from: DEMO_WINDOW.from, to: DEMO_WINDOW.to },
-      180,
-    );
-    expect(window.kind).toBe("interval");
+    expect(resolveTimeWindow(window, 180).kind).toBe("interval");
   });
 
   test("fits inside the scan cap, so it is queryable in one read", () => {
-    const span =
-      (Date.parse(DEMO_WINDOW.to) - Date.parse(DEMO_WINDOW.from)) / 1000;
+    const span = (Date.parse(window.to) - Date.parse(window.from)) / 1000;
     expect(span).toBeGreaterThan(0);
     expect(span).toBeLessThanOrEqual(MAX_INTERVAL_SECONDS);
   });

@@ -34,11 +34,58 @@ export interface FlightEventsParams {
  * detectors exist to find.
  *
  * `flight_events` is `ORDER BY (kind, started_at, icao24)`, so filtering on
- * `icao24` alone is not a primary-key prefix — this is a full scan. That is
- * deliberate and cheap: the whole Window yields a few hundred rows (migration
- * 0010), and adding an index to avoid scanning a table that fits in one
- * granule would cost more than it saves.
+ * `icao24` alone is not a primary-key prefix — this is a scan, narrowed only by
+ * the `started_at` range in the WHERE. Cheap at Event volumes: even with the
+ * retained history growing (ReplacingMergeTree, migration 0016), detected Events
+ * accrue at hundreds-per-day, so the table stays small enough that the dedup
+ * pass and range scan cost less than an index would. Revisit if that stops.
  */
+export interface EventExtent {
+  /** Earliest retained event's start, ISO 8601 UTC. */
+  from: string;
+  /** Latest retained event's end, ISO 8601 UTC. */
+  to: string;
+}
+
+/**
+ * The span the retained event history actually covers: `min(started_at)` to
+ * `max(ended_at)`, or `null` when no events exist yet.
+ *
+ * This is what bounds the analyst's answerable range now that events accumulate
+ * rather than living in a fixed window — it grows from whenever detection first
+ * ran up to the most recent completed manoeuvre. The window-check guard and the
+ * system prompt both read it so "I have no event data for that period" is only
+ * ever said about a period genuinely outside what we've observed, not about a
+ * quiet stretch inside it.
+ *
+ * No FINAL: min/max over every row already give the true outer bounds — a
+ * duplicate truncated row cannot push `min(started_at)` earlier or (being the
+ * shorter of the pair) `max(ended_at)` later than the complete row does.
+ */
+export async function queryEventExtent(): Promise<EventExtent | null> {
+  const resultSet = await clickhouse().query({
+    query: `
+      SELECT
+          toUnixTimestamp(min(started_at)) AS from_epoch,
+          toUnixTimestamp(max(ended_at))   AS to_epoch,
+          count() AS n
+      FROM flight_events
+    `,
+    format: "JSONEachRow",
+  });
+  const [row] = await resultSet.json<{
+    from_epoch: number;
+    to_epoch: number;
+    n: string;
+  }>();
+  // count() guards the empty table, where min/max come back as the 1970 epoch.
+  if (!row || Number(row.n) === 0) return null;
+  return {
+    from: new Date(row.from_epoch * 1000).toISOString(),
+    to: new Date(row.to_epoch * 1000).toISOString(),
+  };
+}
+
 export async function queryFlightEvents({
   icao24,
   from,
@@ -67,11 +114,20 @@ export async function queryFlightEvents({
           lat,
           alt_m,
           points
-      FROM flight_events
-      WHERE icao24 = {icao24: String}
-        AND started_at <  toDateTime({toEpoch: UInt32})
-        AND ended_at   >= toDateTime({fromEpoch: UInt32})
-        AND ({kind: String} = '' OR kind = {kind: String})
+      FROM (
+          -- Dedup the retained history to one row per Event identity, keeping
+          -- the most complete (max ended_at). Explicit rather than FINAL:
+          -- ClickHouse Cloud's SharedMergeTree rejects FINAL, and this is
+          -- correct between merges and on any engine.
+          SELECT icao24, callsign, kind, started_at, ended_at, magnitude, lon, lat, alt_m, points, event_id
+          FROM flight_events
+          WHERE icao24 = {icao24: String}
+            AND started_at <  toDateTime({toEpoch: UInt32})
+            AND ended_at   >= toDateTime({fromEpoch: UInt32})
+            AND ({kind: String} = '' OR kind = {kind: String})
+          ORDER BY ended_at DESC
+          LIMIT 1 BY kind, icao24, started_at
+      )
       ORDER BY started_at ASC
     `,
     format: "JSONEachRow",

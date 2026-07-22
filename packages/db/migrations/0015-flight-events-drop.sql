@@ -1,0 +1,12 @@
+-- Retained event history (part 1 of 2): drop the old MergeTree so 0016 can
+-- recreate `flight_events` as a ReplacingMergeTree.
+--
+-- ClickHouse cannot ALTER a table's engine, so an engine change is a
+-- drop-and-recreate. Split across two migrations because the runner sends one
+-- statement per file (ClickHouse HTTP executes a single statement per request).
+--
+-- Dropping loses nothing that matters: under the previous whole-table EXCHANGE
+-- model `flight_events` only ever held the last rolling window, and the live
+-- detection schedule re-accumulates it within one lookback after deploy. There
+-- was never any history here to preserve — that is exactly what 0016 fixes.
+DROP TABLE IF EXISTS flight_events

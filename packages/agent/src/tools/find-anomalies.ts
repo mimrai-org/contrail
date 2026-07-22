@@ -1,9 +1,9 @@
 import {
-  DEMO_WINDOW,
   describeRegistrationBlock,
   EVENT_KINDS,
   MAGNITUDE_UNITS,
   queryAnomalyRanking,
+  queryEventExtent,
   type RankedEvent,
 } from "@repo/db";
 import { tool } from "ai";
@@ -27,7 +27,7 @@ export const findAnomalies = tool({
     from: z
       .string()
       .describe(
-        `Interval start, ISO 8601 UTC, e.g. '${DEMO_WINDOW.from}'. Must lie inside the data Window.`,
+        "Interval start, ISO 8601 UTC. Must lie inside the rolling data Window — see the system prompt for its current bounds.",
       ),
     to: z.string().describe("Interval end, ISO 8601 UTC. Must lie inside the data Window."),
     kind: z
@@ -54,7 +54,7 @@ export const findAnomalies = tool({
       .describe("How many events per kind. Keep small; these compete with your context."),
   }),
   execute: async ({ from, to, kind, bbox, limit }) => {
-    const overlap = describeWindowOverlap(from, to);
+    const overlap = describeWindowOverlap(from, to, await queryEventExtent());
     // Return before querying: an out-of-Window scan costs a real ClickHouse
     // scan to produce an empty list that reads like a finding.
     if (overlap?.outcome === "outside") {

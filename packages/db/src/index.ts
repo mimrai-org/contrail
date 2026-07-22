@@ -32,7 +32,9 @@ export {
   type FlightEventRow,
 } from "./queries/flight-events";
 export {
+  queryEventExtent,
   queryFlightEvents,
+  type EventExtent,
   type FlightEventsParams,
 } from "./queries/flight-events-read";
 export {
@@ -68,7 +70,7 @@ export {
   type RebuildFlightEventsParams,
   type RebuildFlightEventsResult,
 } from "./flight-events-build";
-export { DEMO_WINDOW, type DemoWindow } from "./window";
+export { currentWindow, WINDOW_LOOKBACK_HOURS, type AnalysisWindow } from "./window";
 export {
   assertIcao24,
   assertInterval,

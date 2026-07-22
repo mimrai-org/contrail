@@ -1,9 +1,9 @@
 import {
   ALTITUDE_FLOOR_M,
-  DEMO_WINDOW,
   describeRegistrationBlock,
   EVENT_KINDS,
   MAGNITUDE_UNITS,
+  queryEventExtent,
   queryFlightEvents,
   type EventKind,
   type FlightEventRow,
@@ -31,12 +31,12 @@ export const getFlightTimeline = tool({
       .describe("The aircraft's 24-bit address as 6 hex characters, e.g. 'ae089e'. Not a callsign."),
     from: z
       .string()
-      .describe(`Interval start, ISO 8601 UTC. Must lie inside the data Window (${DEMO_WINDOW.from}).`),
+      .describe("Interval start, ISO 8601 UTC. Must lie inside the rolling data Window — see the system prompt for its current bounds."),
     to: z.string().describe("Interval end, ISO 8601 UTC."),
     kind: z.enum(EVENT_KINDS).nullish().describe("Restrict to one behaviour. Omit for all."),
   }),
   execute: async ({ icao24, from, to, kind }) => {
-    const overlap = describeWindowOverlap(from, to);
+    const overlap = describeWindowOverlap(from, to, await queryEventExtent());
     if (overlap?.outcome === "outside") {
       return { icao24, events: [], outOfWindow: true, note: overlap.note };
     }

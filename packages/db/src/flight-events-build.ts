@@ -2,7 +2,7 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import { DETECTOR_SQL } from "./queries/detectors";
 import { EVENT_KINDS, type EventKind } from "./queries/flight-events";
 import { assertInterval } from "./queries/validate";
-import { publishViaStaging } from "./staging";
+import { accumulateViaStaging, publishViaStaging } from "./staging";
 
 /**
  * Rebuilds `flight_events` by running the three detectors (ticket 05) over an
@@ -59,6 +59,20 @@ export interface RebuildFlightEventsParams {
    * partial table. Same seam, and same identifier validation, as ticket 05.
    */
   source?: string;
+  /**
+   * How this run's Events reach `flight_events`:
+   *
+   * - "append" (default): accumulate into the retained history. The window's
+   *   Events are INSERTed, and ReplacingMergeTree collapses whatever this run
+   *   shares with earlier ones (keeping the most complete by `ended_at`). This
+   *   is what the live schedule uses — every 2 minutes, over an overlapping
+   *   lookback — so the table grows a durable record instead of holding only
+   *   the latest window.
+   * - "replace": EXCHANGE a freshly built table into place, discarding every
+   *   prior Event. For a clean wipe while tuning detector thresholds, where a
+   *   growing table would mix old thresholds' output with new.
+   */
+  mode?: "append" | "replace";
 }
 
 export interface RebuildFlightEventsResult {
@@ -93,56 +107,62 @@ export interface RebuildFlightEventsResult {
  */
 export async function rebuildFlightEvents(
   client: ClickHouseClient,
-  { from, to, onDetector, source }: RebuildFlightEventsParams,
+  { from, to, onDetector, source, mode = "append" }: RebuildFlightEventsParams,
 ): Promise<RebuildFlightEventsResult> {
   const { fromEpoch, toEpoch } = assertInterval(from, to);
   const startedMs = Date.now();
   const stats: DetectorRunStat[] = [];
 
-  await publishViaStaging(
-    client,
-    "flight_events",
-    async (staging) => {
-      // Sequential, not concurrent: the detectors are window-function passes
-      // over the same `states` range, so running them in parallel contends for
-      // the same memory rather than finishing sooner. Sequential also means a
-      // failure names the detector that failed.
-      for (const kind of EVENT_KINDS) {
-        const detectorStartedMs = Date.now();
-        await client.command({
-          query: `
-            INSERT INTO ${staging} (${INSERT_COLUMNS.join(", ")})
-            ${DETECTOR_SQL[kind](source)}
-          `,
-          query_params: { fromEpoch, toEpoch },
-          clickhouse_settings: {
-            wait_end_of_query: 1,
-            // Keep the connection alive if a wider interval ever pushes a
-            // detector past a load balancer's idle timeout.
-            send_progress_in_http_headers: 1,
-            http_headers_progress_interval_ms: "20000",
-          },
-        });
-        // Counted from the table rather than read off the insert summary: what
-        // matters is the rows that actually landed, and this is the same
-        // access path (`kind` is the first sort-key column) the ranking query
-        // uses.
-        const stat: DetectorRunStat = {
-          kind,
-          events: await countKind(client, staging, kind),
-          elapsedMs: Date.now() - detectorStartedMs,
-        };
-        stats.push(stat);
-        onDetector?.(stat);
-      }
-    },
-    // Unlike `rebuildRouteStats`, the staging copy is KEPT. After the swap it
-    // holds the previous set of Events, which is a one-level undo for a
-    // threshold change that turns out to have been wrong — the exact failure
-    // mode of tuning detectors repeatedly. It costs nothing: the next rebuild
-    // drops it first thing.
-    { dropStagingAfter: false },
-  );
+  const fill = async (staging: string) => {
+    // Sequential, not concurrent: the detectors are window-function passes
+    // over the same `states` range, so running them in parallel contends for
+    // the same memory rather than finishing sooner. Sequential also means a
+    // failure names the detector that failed.
+    for (const kind of EVENT_KINDS) {
+      const detectorStartedMs = Date.now();
+      await client.command({
+        query: `
+          INSERT INTO ${staging} (${INSERT_COLUMNS.join(", ")})
+          ${DETECTOR_SQL[kind](source)}
+        `,
+        query_params: { fromEpoch, toEpoch },
+        clickhouse_settings: {
+          wait_end_of_query: 1,
+          // Keep the connection alive if a wider interval ever pushes a
+          // detector past a load balancer's idle timeout.
+          send_progress_in_http_headers: 1,
+          http_headers_progress_interval_ms: "20000",
+        },
+      });
+      // Counted from the staging table rather than read off the insert summary:
+      // what matters is the rows this run actually produced (in append mode,
+      // before the engine dedups them against the retained history). Same
+      // access path (`kind` is the first sort-key column) the ranking uses.
+      const stat: DetectorRunStat = {
+        kind,
+        events: await countKind(client, staging, kind),
+        elapsedMs: Date.now() - detectorStartedMs,
+      };
+      stats.push(stat);
+      onDetector?.(stat);
+    }
+  };
+
+  if (mode === "append") {
+    // The live path: accumulate into the retained history. staging is a
+    // transient build buffer (dropped after the INSERT); dedup lives in the
+    // target's ReplacingMergeTree, not here.
+    await accumulateViaStaging(client, "flight_events", INSERT_COLUMNS, fill);
+  } else {
+    // Clean rebuild: EXCHANGE a fresh table into place. Unlike
+    // `rebuildRouteStats`, the staging copy is KEPT — after the swap it holds
+    // the previous set of Events, a one-level undo for a threshold change that
+    // turned out wrong, which is the exact failure mode of tuning detectors
+    // repeatedly. It costs nothing: the next rebuild drops it first thing.
+    await publishViaStaging(client, "flight_events", fill, {
+      dropStagingAfter: false,
+    });
+  }
 
   return {
     stats,

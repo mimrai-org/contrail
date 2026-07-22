@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { clickhouse, closeClickHouse } from "../src/client";
 import { queryAnomalyRanking } from "../src/queries/anomaly-ranking";
 import { formatScanBadge, mergeScanStats, type ScanStats } from "../src/scan-stats";
-import { DEMO_WINDOW } from "../src/window";
 
 /**
  * Three suites, by what they can prove without a database:
@@ -15,7 +14,10 @@ import { DEMO_WINDOW } from "../src/window";
 
 const live = Boolean(process.env.CLICKHOUSE_URL);
 
-const WINDOW = { from: DEMO_WINDOW.from, to: DEMO_WINDOW.to };
+// A fixed anchor for the seeded fixtures below — the Window is rolling in
+// production (`currentWindow`), but these events are inserted at literal
+// offsets from this instant, so the reference interval must be literal too.
+const WINDOW = { from: "2026-07-20T13:00:00Z", to: "2026-07-20T18:00:00Z" };
 
 describe("queryAnomalyRanking validation", () => {
   test("rejects an interval longer than the cap", async () => {
@@ -26,7 +28,7 @@ describe("queryAnomalyRanking validation", () => {
 
   test("rejects a reversed interval", async () => {
     await expect(
-      queryAnomalyRanking({ from: DEMO_WINDOW.to, to: DEMO_WINDOW.from }),
+      queryAnomalyRanking({ from: WINDOW.to, to: WINDOW.from }),
     ).rejects.toThrow(RangeError);
   });
 
@@ -159,7 +161,7 @@ describe.skipIf(!live)("queryAnomalyRanking correctness", () => {
     });
 
     const at = (minutes: number) =>
-      Math.floor(Date.parse(DEMO_WINDOW.from) / 1000) + minutes * 60;
+      Math.floor(Date.parse(WINDOW.from) / 1000) + minutes * 60;
 
     await ch.insert({
       table: FIXTURE_EVENTS,

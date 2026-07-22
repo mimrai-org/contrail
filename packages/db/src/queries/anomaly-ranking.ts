@@ -269,11 +269,24 @@ function toRankedEvent(row: RankedRow): RankedEvent {
  */
 const rankingSql = (eventsTable: string, statesTable: string) => `
 WITH
-    peer AS (
-        SELECT kind, icao24, max(abs(magnitude)) AS best
+    -- One row per Event identity (kind, icao24, started_at), keeping the most
+    -- complete measurement (max ended_at). This is the read-side dedup for the
+    -- retained history: detection re-emits an Event on every overlapping run,
+    -- and a manoeuvre truncated at one run's leading edge is re-recorded whole
+    -- by a later run. Done explicitly, not with FINAL — ClickHouse Cloud's
+    -- SharedMergeTree rejects FINAL, and this is also correct between background
+    -- merges and regardless of the table's engine.
+    events AS (
+        SELECT icao24, callsign, kind, started_at, ended_at, magnitude, lon, lat, alt_m, points, event_id
         FROM ${eventsTable}
         WHERE started_at <  toDateTime({toEpoch: UInt32})
           AND ended_at   >= toDateTime({fromEpoch: UInt32})
+        ORDER BY ended_at DESC
+        LIMIT 1 BY kind, icao24, started_at
+    ),
+    peer AS (
+        SELECT kind, icao24, max(abs(magnitude)) AS best
+        FROM events
         GROUP BY kind, icao24
     ),
     peer_by_kind AS (
@@ -311,12 +324,10 @@ SELECT
         (obs.aircraft - pk.kind_aircraft)
         + arrayCount(b -> b < abs(e.magnitude), pk.bests)
     ) / obs.aircraft, 4) AS percentile
-FROM ${eventsTable} e
+FROM events AS e
 INNER JOIN peer_by_kind pk ON pk.kind = e.kind
 CROSS JOIN observed obs
-WHERE e.started_at <  toDateTime({toEpoch: UInt32})
-  AND e.ended_at   >= toDateTime({fromEpoch: UInt32})
-  AND ({kind: String} = '' OR e.kind = {kind: String})
+WHERE ({kind: String} = '' OR e.kind = {kind: String})
   AND ({eventId: String} = '' OR e.event_id = {eventId: String})
   AND e.lat >= {latMin: Float64} AND e.lat <= {latMax: Float64}
   AND e.lon >= {lonMin: Float64} AND e.lon <= {lonMax: Float64}

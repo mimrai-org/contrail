@@ -161,6 +161,9 @@ export function Opening() {
   /** Backdrop dimmer for the chat phase (read by the render loop). */
   const backdropFade = useMotionValue(1);
 
+  /** Chat scroller's scrollTop, fed to the star field for its parallax pan. */
+  const chatScroll = useMotionValue(0);
+
   const {
     on: soundOn,
     toggle: toggleSound,
@@ -193,8 +196,6 @@ export function Opening() {
   const chatPointer = useTransform(progress, (v) =>
     v > 0.7 ? ("auto" as const) : ("none" as const),
   );
-  const gaugeScale = useTransform(progress, [0, 1], [0, 1]);
-
   const inChat = chatText !== null;
 
   return (
@@ -236,34 +237,15 @@ export function Opening() {
         <AsciiPlane
           progress={progress}
           fade={backdropFade}
+          parallax={chatScroll}
           className="absolute inset-0 h-full w-full"
         />
 
-        {/* HUD telemetry labels. They stay through the chat phase, dimmed,
-            as the room's chrome. */}
-        <motion.div
-          aria-hidden
-          animate={{ opacity: inChat ? 0.35 : 1 }}
-          transition={{ duration: 1 }}
-          className="pointer-events-none absolute inset-4 sm:inset-6"
-        >
-          <span className="absolute top-0 left-0 hidden font-mono text-[11px] font-medium tracking-[0.3em] text-neutral-400 uppercase sm:block">
-            data — opensky live feed
-          </span>
-          <span className="absolute top-0 right-0 hidden font-mono text-[11px] font-medium tracking-[0.3em] text-neutral-400 uppercase sm:block">
-            cadence — 60s
-          </span>
-          <span className="absolute bottom-0 left-0 hidden font-mono text-[11px] font-medium tracking-[0.3em] text-neutral-400 uppercase sm:block">
-            mission — ask the sky
-          </span>
-          {/* Altimeter-style gauge tracking the launch. */}
-          <span className="absolute top-1/2 right-1 hidden h-36 w-px -translate-y-1/2 bg-white/10 sm:block">
-            <motion.span
-              style={{ scaleY: gaugeScale }}
-              className="absolute inset-0 origin-top bg-amber-300/70"
-            />
-          </span>
-        </motion.div>
+        {/* Powered-by credit — mirrors the nav on the opposite corner and,
+            like it, stays through the chat phase. */}
+        <span className="absolute bottom-9 left-6 z-40 hidden font-mono text-[11px] font-medium tracking-[0.25em] text-neutral-400 uppercase sm:block">
+          powered by clickhouse &amp; trigger
+        </span>
 
         {/* Nav links — the one piece of journey chrome that stays clickable
             all the way into the chat (z-40, above the chat overlay). */}
@@ -418,7 +400,10 @@ export function Opening() {
             transition={{ duration: 0.5, delay: 0.2 }}
             className="absolute inset-0 z-30"
           >
-            <Chat initialText={chatText} />
+            <Chat
+              initialText={chatText}
+              onViewportScroll={(top) => chatScroll.set(top)}
+            />
           </motion.div>
         ) : null}
       </div>

@@ -22,10 +22,12 @@ import type { ToolExecutionOptions, ToolSet } from "ai";
  * appending a new one, so each step is one line that changes state in place.
  */
 
-/** What a step looks like on the wire. `id` is the tool call id. */
+/** What a step looks like on the wire. `id` is the tool call id. `tool` is
+ *  the tool's name, so the frontend can pick a visual per kind of action. */
 export interface StepData {
   label: string;
   status: "running" | "done" | "failed";
+  tool: string;
 }
 
 /**
@@ -190,20 +192,24 @@ export function withProgress<T extends ToolSet>(tools: T): T {
           ...tool,
           execute: async (args: Record<string, unknown>, options: ToolExecutionOptions) => {
             const id = options.toolCallId;
-            await write(id, { label: step.start(args), status: "running" });
+            await write(id, { label: step.start(args), status: "running", tool: name });
 
             try {
               const result = await execute(args, options);
               // Falls back to the start label so a step always resolves; an
               // orphaned "running" line is the one outcome the criteria forbid.
               const label = step.finish?.(result) ?? step.start(args);
-              await write(id, { label, status: "done" });
+              await write(id, { label, status: "done", tool: name });
               return result;
             } catch (error) {
               // A failure has to be visible as a failure, not a line that
               // spins forever. The message is deliberately not included — it
               // can carry query text and connection details.
-              await write(id, { label: `${step.start(args)} — failed`, status: "failed" });
+              await write(id, {
+                label: `${step.start(args)} — failed`,
+                status: "failed",
+                tool: name,
+              });
               throw error;
             }
           },

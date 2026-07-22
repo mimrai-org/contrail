@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ThinkingOrb, type OrbState } from "thinking-orbs";
 
 import { Bubble, BubbleContent } from "@repo/ui/components/bubble";
 import { Button } from "@repo/ui/components/button";
@@ -40,7 +41,6 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@repo/ui/components/message-scroller";
-import { Spinner } from "@repo/ui/components/spinner";
 import { cn } from "@repo/ui/lib/utils";
 
 // Type-only: erased at compile time, so the Trigger task never enters the
@@ -67,6 +67,36 @@ const SUGGESTIONS = [
   "Track the highest aircraft in the sky",
 ];
 
+/**
+ * Which orb animation a running step shows, by the tool behind it — the verb
+ * matches the work: globe scans for sky-wide sweeps, orbits for following
+ * flights, a waveform for time series, a scramble-and-solve for explanations,
+ * a sash for the airline bands. Unknown tools fall back to `working`.
+ */
+const ORB_BY_TOOL: Record<string, OrbState> = {
+  summarizeAirspace: "searching",
+  findAnomalies: "searching",
+  summarizeRoutes: "working",
+  getFlightTimeline: "working",
+  summarizeCovidImpact: "listening",
+  summarizeAirlines: "composing",
+  explainAnomaly: "solving",
+};
+
+/** The chat always sits on the black sky, so the orbs pin to light ink
+ *  rather than trusting the visitor's OS colour scheme. */
+function StepOrb({ state }: { state: OrbState }) {
+  return (
+    <ThinkingOrb
+      state={state}
+      size={20}
+      theme="dark"
+      aria-hidden
+      className="shrink-0"
+    />
+  );
+}
+
 /** Stable per browser session so a reload rejoins the same chat. */
 function useChatId() {
   const [chatId] = useState(
@@ -78,8 +108,16 @@ function useChatId() {
 /**
  * `initialText` lets a host (the landing's opening sequence) hand over a
  * first message: it is sent as soon as the chat mounts, exactly once.
+ * `onViewportScroll` reports the messages viewport's scrollTop, letting the
+ * host parallax whatever it renders behind the chat.
  */
-export function Chat({ initialText }: { initialText?: string } = {}) {
+export function Chat({
+  initialText,
+  onViewportScroll,
+}: {
+  initialText?: string;
+  onViewportScroll?: (scrollTop: number) => void;
+} = {}) {
   const chatId = useChatId();
 
   const transport = useTriggerChatTransport<typeof contrailAgent>({
@@ -124,7 +162,11 @@ export function Chat({ initialText }: { initialText?: string } = {}) {
         // reveals the scroll-to-end button and releases the follow).
         <MessageScrollerProvider autoScroll>
           <MessageScroller className="min-h-0 flex-1">
-            <MessageScrollerViewport>
+            <MessageScrollerViewport
+              onScroll={(event) =>
+                onViewportScroll?.(event.currentTarget.scrollTop)
+              }
+            >
               <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-10 px-4 py-8">
                 {messages.map((message) => (
                   <MessageScrollerItem key={message.id} messageId={message.id}>
@@ -138,7 +180,8 @@ export function Chat({ initialText }: { initialText?: string } = {}) {
                 {waiting ? (
                   <MessageScrollerItem>
                     <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                      <Spinner className="size-3.5" />
+                      {/* Pre-answer, no tool yet — the model is shaping. */}
+                      <StepOrb state="shaping" />
                       Checking the sky…
                     </span>
                   </MessageScrollerItem>
@@ -297,7 +340,7 @@ function ProgressLines({ steps }: { steps: StepPart[] }) {
             className="flex items-center gap-2 text-sm text-muted-foreground"
           >
             {step.data.status === "running" ? (
-              <Spinner className="size-3.5 shrink-0" />
+              <StepOrb state={ORB_BY_TOOL[step.data.tool] ?? "working"} />
             ) : step.data.status === "failed" ? (
               <XIcon className="size-3.5 shrink-0 text-destructive" />
             ) : (

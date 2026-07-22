@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { interpolatePosition } from "@repo/ui/openui/playback";
-import { curveCoordinates, curvePointAt } from "@repo/ui/openui/spline";
+import {
+  curveCoordinates,
+  curvePointAt,
+  curveSpanCoordinates,
+} from "@repo/ui/openui/spline";
 
 /**
  * The curve is allowed to invent path *between* observed State Vectors — that
@@ -111,6 +115,45 @@ describe("degenerate input degrades rather than blanking the path", () => {
       [1, 2],
       [3, 4],
     ]);
+  });
+});
+
+describe("an Event's lit span is a subset of the drawn curve", () => {
+  const key = ([lon, lat]: [number, number]) => `${lon},${lat}`;
+
+  test("every span coordinate is a coordinate the full path drew", () => {
+    // The whole point of curveSpanCoordinates: it slices the drawn curve, never
+    // re-splines the sliced vectors. So each returned point must be byte-for-
+    // byte one the full tessellation already produced — same segments, same
+    // steps, same floats.
+    const drawn = new Set(curveCoordinates(PATH).map(key));
+    for (const point of curveSpanCoordinates(PATH, 1040, 1140)) {
+      expect(drawn.has(key(point))).toBe(true);
+    }
+  });
+
+  test("a span covering the whole interval reproduces the full path exactly", () => {
+    expect(curveSpanCoordinates(PATH, 0, 1e12)).toEqual(curveCoordinates(PATH));
+  });
+
+  test("an Event beginning before the path starts at the first vector, not earlier", () => {
+    // queryFlightEvents matches on overlap, so started_at can precede the drawn
+    // path. The slice must clamp to what is drawn rather than run off the front.
+    const span = curveSpanCoordinates(PATH, 0, 1090);
+    expect(span[0]).toEqual([-75, 38]);
+  });
+
+  test("a window over the early legs excludes the final vector", () => {
+    const span = curveSpanCoordinates(PATH, 1000, 1090);
+    const hitsLast = span.some(([lon, lat]) => lon === -73 && lat === 39);
+    expect(hitsLast).toBe(false);
+  });
+
+  test("paths too short to curve degrade rather than throw", () => {
+    expect(curveSpanCoordinates([], 0, 100)).toEqual([]);
+    expect(curveSpanCoordinates([{ ts: 50, lon: 1, lat: 2 }], 0, 100)).toEqual([[1, 2]]);
+    // A single vector outside the window contributes nothing to light.
+    expect(curveSpanCoordinates([{ ts: 500, lon: 1, lat: 2 }], 0, 100)).toEqual([]);
   });
 });
 

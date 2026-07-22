@@ -33,6 +33,20 @@ _Avoid_: cache, materialized view (for these)
 The three-letter ICAO callsign prefix (SWA, DAL, RYR…) of callsigns shaped like airline flight numbers — the one piece of operator identity the dataset carries, covering 73% of Flights. General aviation has no Airline.
 _Avoid_: carrier, operator (as data terms)
 
+### Events
+
+**Event**:
+A kinematic *fact* a detector found in an aircraft's State Vectors — an orbit, a sustained abnormal climb/descent, or a sharp turn — with the interval, location and magnitude it occurred at. It says the aircraft *did* something, measured against a stated threshold; it does not say the thing was unusual. The three kinds are `orbit`, `vertical_rate`, `sharp_turn`. An Event is an *interval*, so it can begin before or end after the window it is drawn in (`queryFlightEvents` matches on overlap, not containment).
+_Avoid_: anomaly (an Event is not yet ranked), incident, alert
+
+**Anomaly**:
+An Event *ranked* against the aircraft observed alongside it in the same interval — its percentile and "×typical" among peers. Rarity is the added claim; it needs the peer population, so only `find-anomalies` / `queryAnomalyRanking` can make it, and never across kinds (an orbit and a sharp turn are not comparable). The Trajectory Component shows Events, never Anomalies.
+_Avoid_: event (drop the comparative claim), outlier
+
+**Representative point**:
+The single lon/lat an Event is marked at. Kind-specific: an orbit's is the **centroid** — what it was circling, which sits in the empty middle of the ring, not on the path — while `vertical_rate` and `sharp_turn` use the manoeuvre's **start** vector, which lies on the drawn path. The centroid being off-path is correct, not drift; the drawn curve still passes through every observed vector.
+_Avoid_: marker position, event location (when precision matters)
+
 ### Agent
 
 See ADR-0006 for why the visual answer is a component call rather than a typed value.

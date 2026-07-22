@@ -37,7 +37,7 @@ import {
   type PlaybackSpeed,
 } from "@repo/ui/openui/playback";
 import { addPlaneImage, PLANE_IMAGE_ID } from "@repo/ui/openui/plane-icon";
-import { curveCoordinates } from "@repo/ui/openui/spline";
+import { curveCoordinates, curveSpanCoordinates } from "@repo/ui/openui/spline";
 import { usePlayback } from "@repo/ui/openui/use-playback";
 import { useQuery } from "@repo/ui/openui/use-query";
 
@@ -420,6 +420,36 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
     [eventRows, props.highlight, litEvents],
   );
 
+  // The slice of the flown path each lit Event actually covers, so hovering (or
+  // playing through) an Event lights the very arc it summarises: an orbit's
+  // loops glow around its centroid, a sharp turn's bank lights up, a climb's leg
+  // draws in. This is what turns the marker from an assertion into evidence —
+  // the dot stops looking arbitrary because you can see what it is marking.
+  //
+  // Keyed off `litEvents`, the same set the dots and the altitude chart use, so
+  // the highlighted arc can never disagree with which Event is lit. The span is
+  // clamped to the drawn path by `curveSpanCoordinates` itself: an orbit that
+  // began before this window lights only its visible loops.
+  const litSpansGeojson = useMemo(
+    () => ({
+      type: "FeatureCollection" as const,
+      features: eventRows
+        .filter((event) => litEvents.has(event.event_id))
+        .map((event) => ({
+          type: "Feature" as const,
+          geometry: {
+            type: "LineString" as const,
+            coordinates: curveSpanCoordinates(path, event.started_at, event.ended_at),
+          },
+          properties: { color: KIND_COLOR[event.kind] },
+        }))
+        // A single-vector (or off-path) span has nothing drawable to light; drop
+        // it rather than emitting a degenerate one-point LineString.
+        .filter((feature) => feature.geometry.coordinates.length >= 2),
+    }),
+    [eventRows, litEvents, path],
+  );
+
   // Recharts needs a numeric x. Epoch milliseconds keeps the axis linear in
   // real time, so the ~25 s sampling gaps show as gaps rather than being
   // evenly spaced by index.
@@ -682,6 +712,23 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
                   }}
                 />
               </Source>
+              {/* The lit Event's covered arc, drawn over the base path but under
+                  the dots: a coloured glow tracing the exact loops (or bank, or
+                  climb leg) the marker summarises. Same curve as the path — see
+                  curveSpanCoordinates — so it sits on the line, not beside it. */}
+              <Source id="trajectory-lit-spans-src" type="geojson" data={litSpansGeojson}>
+                <Layer
+                  id="trajectory-lit-spans"
+                  type="line"
+                  layout={{ "line-cap": "round", "line-join": "round" }}
+                  paint={{
+                    "line-color": ["get", "color"],
+                    "line-width": 5,
+                    "line-opacity": 0.55,
+                    "line-blur": 1,
+                  }}
+                />
+              </Source>
               <Source id="trajectory-events-src" type="geojson" data={eventsGeojson}>
                 <Layer
                   id="trajectory-events"
@@ -894,29 +941,47 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
             ) : eventRows.length === 0 ? (
               <span>No detected events on this path.</span>
             ) : (
-              eventRows.map((event) => (
-                <button
-                  key={event.event_id}
-                  type="button"
-                  onMouseEnter={() => setActiveEvent(event.event_id)}
-                  onMouseLeave={() => setActiveEvent(null)}
-                  onFocus={() => setActiveEvent(event.event_id)}
-                  onBlur={() => setActiveEvent(null)}
-                  className={
-                    event.event_id === activeEvent
-                      ? "text-foreground flex items-center gap-1.5"
-                      : "flex items-center gap-1.5"
-                  }
-                >
-                  <span
-                    className="inline-block size-2 rounded-full"
-                    style={{ backgroundColor: KIND_COLOR[event.kind] }}
-                  />
-                  {KIND_LABEL[event.kind]} {formatClock(event.started_at)} ·{" "}
-                  {/* A magnitude is uninterpretable without its unit. */}
-                  {event.magnitude.toFixed(1)} {KIND_UNIT[event.kind]}
-                </button>
-              ))
+              eventRows.map((event) => {
+                // An Event is an interval and is matched by overlap, so its true
+                // span can run past the drawn path on either side (see
+                // queryFlightEvents). Said out loud, "13:47" on a path that
+                // starts 13:48 reads as precision; left unsaid it reads as a bug.
+                const beganBefore = path.length > 0 && event.started_at < start;
+                const continuesPast = path.length > 0 && event.ended_at > end;
+                const outsideNote = beganBefore
+                  ? continuesPast
+                    ? "extends beyond this window"
+                    : "began before this window"
+                  : continuesPast
+                    ? "continues past this window"
+                    : null;
+                return (
+                  <button
+                    key={event.event_id}
+                    type="button"
+                    onMouseEnter={() => setActiveEvent(event.event_id)}
+                    onMouseLeave={() => setActiveEvent(null)}
+                    onFocus={() => setActiveEvent(event.event_id)}
+                    onBlur={() => setActiveEvent(null)}
+                    className={
+                      event.event_id === activeEvent
+                        ? "text-foreground flex items-center gap-1.5"
+                        : "flex items-center gap-1.5"
+                    }
+                  >
+                    <span
+                      className="inline-block size-2 rounded-full"
+                      style={{ backgroundColor: KIND_COLOR[event.kind] }}
+                    />
+                    {KIND_LABEL[event.kind]} {formatClock(event.started_at)} ·{" "}
+                    {/* A magnitude is uninterpretable without its unit. */}
+                    {event.magnitude.toFixed(1)} {KIND_UNIT[event.kind]}
+                    {outsideNote ? (
+                      <span className="text-muted-foreground/70 italic">↔ {outsideNote}</span>
+                    ) : null}
+                  </button>
+                );
+              })
             )}
           </div>
         </div>

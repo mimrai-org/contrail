@@ -75,7 +75,7 @@ export const contrailAgent = chat.withUIMessage<ContrailUIMessage>().agent({
     return streamText({
       // Fallback only — placed before the spread so the resolved prompt's
       // model (including any dashboard override) wins when set.
-      model: gateway("anthropic/claude-sonnet-5"),
+      model: gateway("xai/grok-4.5"),
       // Must be spread FIRST. It wires prepareStep behind compaction, steering
       // and background injection, injects the system prompt, resolves the
       // registry model and adds telemetry. Omitting it makes all of that

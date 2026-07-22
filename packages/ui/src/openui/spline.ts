@@ -31,6 +31,11 @@ export interface LonLat {
   lat: number;
 }
 
+/** A positionable point that also knows when it was observed (epoch seconds). */
+export interface TimedLonLat extends LonLat {
+  ts: number;
+}
+
 /** 0.5 = centripetal. 0 would be uniform, 1 chordal; both overshoot here. */
 const ALPHA = 0.5;
 
@@ -147,5 +152,54 @@ export function curveCoordinates(path: readonly LonLat[]): [number, number][] {
 
   const last = path[path.length - 1]!;
   coordinates.push([last.lon, last.lat]);
+  return coordinates;
+}
+
+/**
+ * The drawn curve sliced to `[from, to]` in State-Vector time.
+ *
+ * Walks the exact same segments and steps as `curveCoordinates` and keeps only
+ * the tessellated points whose (linearly interpolated) timestamp lands inside
+ * the span. A highlighted sub-path is therefore a *subset* of the very curve
+ * that is drawn — never a fresh spline over the sliced vectors, whose reflected
+ * endpoints would part from the line it is meant to trace. This is the same
+ * no-drift guarantee the replay marker has, applied to an Event's evidence: the
+ * arc that lights up is provably the arc the path is made of.
+ *
+ * `from`/`to` are clamped by construction, not by argument: an Event whose true
+ * interval starts before the drawn path (see `queryFlightEvents` overlap
+ * semantics) simply has no tessellated point earlier than the first vector, so
+ * the slice begins where the path does.
+ */
+export function curveSpanCoordinates(
+  path: readonly TimedLonLat[],
+  from: number,
+  to: number,
+): [number, number][] {
+  if (path.length < 2) {
+    const only = path[0];
+    return only && only.ts >= from && only.ts <= to ? [[only.lon, only.lat]] : [];
+  }
+
+  const steps = samplesPerSegment(path.length);
+  const coordinates: [number, number][] = [];
+
+  for (let index = 0; index < path.length - 1; index += 1) {
+    const [p0, p1, p2, p3] = neighbours(path, index);
+    // p1/p2 are the observed endpoints of this segment and carry `ts`; the
+    // reflected neighbours never do, and segmentPoint only reads lon/lat.
+    const t1 = (p1 as TimedLonLat).ts;
+    const t2 = (p2 as TimedLonLat).ts;
+    for (let step = 0; step < steps; step += 1) {
+      const u = step / steps;
+      const ts = t1 + (t2 - t1) * u;
+      if (ts < from || ts > to) continue;
+      const { lon, lat } = segmentPoint(p0, p1, p2, p3, u);
+      coordinates.push([lon, lat]);
+    }
+  }
+
+  const last = path[path.length - 1]!;
+  if (last.ts >= from && last.ts <= to) coordinates.push([last.lon, last.lat]);
   return coordinates;
 }

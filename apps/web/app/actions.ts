@@ -4,6 +4,7 @@ import {
   conversationOwner,
   deleteConversation,
   deleteSessionRow,
+  ensureConversation,
   listConversations,
 } from "@repo/chat-store";
 import { auth, sessions } from "@trigger.dev/sdk";
@@ -26,12 +27,16 @@ const startSessionAction = chat.createStartSessionAction("contrail-agent");
 export async function startChatSession(
   params: Parameters<typeof startSessionAction>[0],
 ) {
-  await assertChatAccess(params.chatId);
-  return startSessionAction(params);
+  const visitorId = await requireVisitor();
+  await claimOrAssert(params.chatId, visitorId);
+  // clientData is browser-supplied — pin the identity server-side so a forged
+  // visitorId can never plant a chat in someone else's sidebar.
+  return startSessionAction({ ...params, clientData: { visitorId } });
 }
 
 export async function mintChatAccessToken(chatId: string) {
-  await assertChatAccess(chatId);
+  const visitorId = await requireVisitor();
+  await claimOrAssert(chatId, visitorId);
   return auth.createPublicToken({
     scopes: {
       read: { sessions: chatId },
@@ -45,12 +50,25 @@ async function currentVisitorId(): Promise<string | null> {
   return (await cookies()).get(VISITOR_COOKIE)?.value ?? null;
 }
 
-/** Unknown chats pass (row appears on first message); foreign chats never. */
-async function assertChatAccess(chatId: string) {
-  const owner = await conversationOwner(chatId);
-  if (owner === null) return;
+async function requireVisitor(): Promise<string> {
   const visitorId = await currentVisitorId();
-  if (owner !== visitorId) throw new Error("Conversation belongs to another visitor");
+  // Generic on purpose: authorization details never travel to the client.
+  if (!visitorId) throw new Error("Not authorized");
+  return visitorId;
+}
+
+/**
+ * Ownership is claimed at first contact: an unowned chatId is reserved for
+ * this visitor before any token exists for it, so every session-scoped PAT
+ * is backed by a Conversation row this visitor owns. Someone else's: refuse.
+ */
+async function claimOrAssert(chatId: string, visitorId: string) {
+  const owner = await conversationOwner(chatId);
+  if (owner === null) {
+    await ensureConversation({ chatId, visitorId });
+    return;
+  }
+  if (owner !== visitorId) throw new Error("Not authorized");
 }
 
 /**

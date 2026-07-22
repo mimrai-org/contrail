@@ -48,22 +48,25 @@ export async function saveTranscript(input: {
  * reads both in parallel; splitting the writes lets a refresh land between
  * them and replay the turn's chunks on top of the persisted assistant
  * message (SDK database-persistence warning).
+ *
+ * UPDATE-gated, not an upsert: deleting a streaming Conversation aborts the
+ * turn, but the agent still fires onTurnComplete with the partial reply — an
+ * upsert here would resurrect the row the visitor just deleted. If the update
+ * hits nothing, the whole turn write is skipped and deleted stays deleted.
  */
 export async function completeTurn(input: {
   chatId: string;
-  visitorId: string;
   messages: unknown[];
   publicAccessToken: string;
   lastEventId?: string;
 }) {
   await getChatDb().transaction(async (tx) => {
-    await tx
-      .insert(conversations)
-      .values({ id: input.chatId, visitorId: input.visitorId, messages: input.messages })
-      .onConflictDoUpdate({
-        target: conversations.id,
-        set: { messages: input.messages, updatedAt: sql`now()` },
-      });
+    const updated = await tx
+      .update(conversations)
+      .set({ messages: input.messages, updatedAt: sql`now()` })
+      .where(eq(conversations.id, input.chatId))
+      .returning({ id: conversations.id });
+    if (updated.length === 0) return;
     await tx
       .insert(chatSessions)
       .values({
@@ -75,11 +78,34 @@ export async function completeTurn(input: {
         target: chatSessions.id,
         set: {
           publicAccessToken: input.publicAccessToken,
-          lastEventId: input.lastEventId ?? null,
+          // The cursor is Session-lifetime state: an event without one must
+          // never null out the last valid cursor (that forces a full replay
+          // and can double-render the final message on resume).
+          ...(input.lastEventId !== undefined
+            ? { lastEventId: input.lastEventId }
+            : {}),
           updatedAt: sql`now()`,
         },
       });
   });
+}
+
+/**
+ * onChatStart: persist the session PAT as soon as the chat exists, so a
+ * refresh during the very first turn hydrates full session state instead of
+ * leaning on a fresh mint + full-stream replay. Never touches lastEventId.
+ */
+export async function saveSessionState(input: {
+  chatId: string;
+  publicAccessToken: string;
+}) {
+  await getChatDb()
+    .insert(chatSessions)
+    .values({ id: input.chatId, publicAccessToken: input.publicAccessToken })
+    .onConflictDoUpdate({
+      target: chatSessions.id,
+      set: { publicAccessToken: input.publicAccessToken, updatedAt: sql`now()` },
+    });
 }
 
 export async function setTitle(chatId: string, title: string) {

@@ -65,6 +65,11 @@ export function ConversationSidebar({
 	const [open, setOpen] = useState(false);
 	const [items, setItems] = useState<Item[] | null>(null);
 	const [pendingDelete, setPendingDelete] = useState<Item | null>(null);
+	// Single-owner hover state instead of per-item CSS :hover — Safari leaves
+	// stale :hover on fast pointer moves, which left trash icons stuck visible
+	// on rows the pointer had already left. One id → at most one lit row, and
+	// the list's mouseleave always clears it.
+	const [hoveredId, setHoveredId] = useState<string | null>(null);
 
 	useEffect(() => {
 		if (!open) return;
@@ -158,7 +163,10 @@ export function ConversationSidebar({
 									<PlusIcon />
 								</Button>
 							</div>
-							<ul className="flex-1 overflow-y-auto px-2 pb-4">
+							<ul
+									className="flex-1 overflow-y-auto px-2 pb-4"
+									onMouseLeave={() => setHoveredId(null)}
+								>
 								{items === null ? (
 									<li className="px-3 py-2 text-sm text-neutral-600">
 										Loading…
@@ -168,29 +176,51 @@ export function ConversationSidebar({
 										No conversations yet.
 									</li>
 								) : (
-									items.map((item) => (
-										<li key={item.id} className="group relative">
-											<button
-												onClick={() => goTo(item.id)}
-												className={cn(
-													"w-full truncate rounded-lg px-3 py-2 pr-9 text-left text-sm text-neutral-300 transition-colors hover:bg-white/5",
-													item.id === activeChatId &&
-													"bg-white/10 text-neutral-100",
-												)}
-											>
-												{item.title ?? "Untitled chat"}
-											</button>
-											<Button
-												variant="ghost"
-												size="icon-sm"
-												aria-label="Delete conversation"
-												onClick={() => setPendingDelete(item)}
-												className="absolute top-1/2 right-1.5 size-6 -translate-y-1/2 rounded-md text-neutral-500 opacity-0 transition-opacity group-hover:opacity-100 hover:text-red-400 focus-visible:opacity-100"
-											>
-												<Trash2Icon className="size-3.5" />
-											</Button>
-										</li>
-									))
+									items.map((item) => {
+											const lit =
+												hoveredId === item.id || pendingDelete?.id === item.id;
+											return (
+												<li
+													key={item.id}
+													onMouseEnter={() => setHoveredId(item.id)}
+													className={cn(
+														"flex items-center rounded-lg pr-1.5 transition-colors duration-150",
+														lit && "bg-white/5",
+														item.id === activeChatId && "bg-white/10",
+													)}
+												>
+													<button
+														onClick={() => goTo(item.id)}
+														onFocus={() => setHoveredId(item.id)}
+														className={cn(
+															"min-w-0 flex-1 truncate px-3 py-2 text-left text-sm text-neutral-300",
+															item.id === activeChatId && "text-neutral-100",
+														)}
+													>
+														{item.title ?? "Untitled chat"}
+													</button>
+													{/* Always mounted (no reflow on reveal); only opacity
+													    animates, driven by the single hover owner above. */}
+													<motion.span
+														animate={{ opacity: lit ? 1 : 0 }}
+														transition={{ duration: 0.12, ease: "easeOut" }}
+														className="shrink-0"
+													>
+														<Button
+															variant="ghost"
+															size="icon-sm"
+															aria-label="Delete conversation"
+															tabIndex={lit ? 0 : -1}
+															onFocus={() => setHoveredId(item.id)}
+															onClick={() => setPendingDelete(item)}
+															className="size-6 rounded-md text-neutral-400 hover:text-red-400"
+														>
+															<Trash2Icon className="size-3.5" />
+														</Button>
+													</motion.span>
+												</li>
+											);
+										})
 								)}
 							</ul>
 							{/* The landing nav's links live here once the journey chrome

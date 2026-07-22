@@ -1,6 +1,12 @@
 import { componentReference, systemPrompt } from "@repo/agent/prompt";
 import { tools, type ContrailUIMessage } from "@repo/agent/tools";
-import { completeTurn, ensureConversation, saveTranscript, setTitle } from "@repo/chat-store";
+import {
+  completeTurn,
+  ensureConversation,
+  saveSessionState,
+  saveTranscript,
+  setTitle,
+} from "@repo/chat-store";
 import { queryEventExtent } from "@repo/db";
 import { chat } from "@trigger.dev/sdk/ai";
 import { gateway, generateText, stepCountIs, streamText } from "ai";
@@ -22,14 +28,19 @@ function seedTitle(uiMessages: ContrailUIMessage[]): string | undefined {
  * project's gateway serves.
  */
 async function refineTitle(chatId: string, uiMessages: ContrailUIMessage[]) {
-  const question = seedTitle(uiMessages);
-  if (!question) return;
-  const { text } = await generateText({
-    model: gateway("xai/grok-4.5"),
-    prompt: `A visitor opened an air-traffic analytics chat with: "${question}". Write a 3-6 word sidebar title for the conversation. Title only — no quotes, no punctuation at the end.`,
-  });
-  const title = text.trim().replace(/^["'“]+|["'”]+$/g, "");
-  if (title) await setTitle(chatId, title.length > 64 ? `${title.slice(0, 61)}…` : title);
+  try {
+    const question = seedTitle(uiMessages);
+    if (!question) return;
+    const { text } = await generateText({
+      model: gateway("xai/grok-4.5"),
+      prompt: `A visitor opened an air-traffic analytics chat with: "${question}". Write a 3-6 word sidebar title for the conversation. Title only — no quotes, no punctuation at the end.`,
+    });
+    const title = text.trim().replace(/^["'“]+|["'”]+$/g, "");
+    if (title) await setTitle(chatId, title.length > 64 ? `${title.slice(0, 61)}…` : title);
+  } catch {
+    // Best-effort by design: the seeded truncation stays, and a rejected
+    // deferred promise must not surface as an unhandled error.
+  }
 }
 
 /**
@@ -73,8 +84,11 @@ export const contrailAgent = chat.withUIMessage<ContrailUIMessage>().agent({
   // sidebar lists. Sent by the transport on every request.
   clientDataSchema: z.object({ visitorId: z.string() }),
 
-  onChatStart: async ({ chatId, clientData }) => {
+  onChatStart: async ({ chatId, chatAccessToken, clientData }) => {
     await ensureConversation({ chatId, visitorId: clientData.visitorId });
+    // Session state exists from message one: a refresh during the first turn
+    // hydrates a real PAT instead of leaning on mint + full-stream replay.
+    await saveSessionState({ chatId, publicAccessToken: chatAccessToken });
     // Resolves the latest prompt version, or a dashboard override, once per
     // chat. chat.toStreamTextOptions() then picks up the system text, the model
     // and the telemetry that links model spans to this prompt.
@@ -112,20 +126,22 @@ export const contrailAgent = chat.withUIMessage<ContrailUIMessage>().agent({
       chatId,
       // Optional on turn hooks (backend-injected messages carry no clientData);
       // the fallback only ever lands if the row doesn't exist yet — upserts
-      // never overwrite the owner set by onChatStart.
-      visitorId: clientData?.visitorId ?? "unknown",
+      // never overwrite the owner set by onChatStart. Derived per chat, never
+      // a shared constant, so identity can't collapse across visitors.
+      visitorId: clientData?.visitorId ?? `anon-${chatId}`,
       messages: uiMessages,
       seedTitle: seedTitle(uiMessages),
     });
   },
 
-  onTurnComplete: async ({ chatId, uiMessages, chatAccessToken, lastEventId, clientData }) => {
+  onTurnComplete: async ({ chatId, uiMessages, chatAccessToken, lastEventId }) => {
     // Transcript + session state land in one transaction: the next page load
     // reads both in parallel, and a stale lastEventId next to fresh messages
     // would replay this turn's chunks on top of the persisted assistant reply.
+    // UPDATE-gated inside: if the visitor deleted the chat mid-turn, this
+    // write skips instead of resurrecting the row.
     await completeTurn({
       chatId,
-      visitorId: clientData?.visitorId ?? "unknown",
       messages: uiMessages,
       publicAccessToken: chatAccessToken,
       lastEventId,

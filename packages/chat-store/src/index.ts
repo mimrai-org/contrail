@@ -7,6 +7,7 @@ export {
   ensureConversation,
   listConversations,
   loadConversation,
+  saveSessionState,
   saveTranscript,
   setTitle,
   type LoadedConversation,

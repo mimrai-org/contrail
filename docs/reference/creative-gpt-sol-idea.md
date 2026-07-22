@@ -1,193 +1,193 @@
-La idea tiene muchísimo potencial visual, pero hay un riesgo importante: Trigger.dev ya publica como ejemplo oficial un “ClickHouse chat agent” que responde con charts, tables y maps usando Generative UI. Si hacen esencialmente eso con OpenSky, técnicamente cumplirán, pero será difícil diferenciarse. [Trigger.dev lo presenta explícitamente así](https://trigger.dev/docs/llms.txt).
+The idea has enormous visual potential, but there is a significant risk: Trigger.dev already publishes an official example of a “ClickHouse chat agent” that responds with charts, tables and maps using Generative UI. If you do essentially that with OpenSky, you will technically comply, but it will be hard to differentiate. [Trigger.dev explicitly presents it this way](https://trigger.dev/docs/llms.txt).
 
-Para ganar, yo convertiría el concepto en algo más específico:
+To win, I would turn the concept into something more specific:
 
 # SkyLens — AI Airspace Investigator
 
-No sería “un chatbot para consultar vuelos”, sino un agente investigador capaz de detectar, explicar y reconstruir comportamientos inusuales en el espacio aéreo.
+It would not be “a chatbot for querying Flights,” but an investigator agent capable of detecting, explaining and reconstructing unusual behavior in the airspace.
 
-La diferencia clave:
+The key difference:
 
-> El agente no solamente responde preguntas: construye una investigación interactiva que el usuario puede explorar, manipular y continuar.
+> The agent does not just answer questions: it builds an interactive investigation that the user can explore, manipulate and continue.
 
-## La experiencia ganadora
+## The winning experience
 
-El usuario comienza con algo amplio:
+The user starts with something broad:
 
 > “Show me unusual flight behavior over Florida yesterday.”
 
-En vez de devolver texto y un mapa genérico, SkyLens crea un workspace compuesto:
+Instead of returning text and a generic map, SkyLens creates a composite workspace:
 
-- Mapa con rutas anómalas resaltadas.
-- Timeline reproducible.
-- Tarjetas con los incidentes detectados.
-- Ranking de anomalías.
-- Comparación contra el comportamiento normal.
-- Explicación breve del agente.
-- Evidencia y métricas utilizadas.
-- Acciones contextuales: `Replay`, `Compare`, `Investigate`, `Watch area`.
+- Map with anomalous routes highlighted.
+- Replayable timeline.
+- Cards with the detected incidents.
+- Anomaly ranking.
+- Comparison against normal behavior.
+- Brief explanation from the agent.
+- Evidence and metrics used.
+- Contextual actions: `Replay`, `Compare`, `Investigate`, `Watch area`.
 
-El usuario selecciona una aeronave directamente en el mapa y pregunta:
+The user selects an aircraft directly on the map and asks:
 
 > “Why is this one unusual?”
 
-La selección visual se convierte automáticamente en contexto del agente. No hay que escribir el callsign ni volver a describir el área.
+The visual selection automatically becomes agent context. There is no need to type the callsign or describe the area again.
 
-Este flujo bidireccional sería uno de los diferenciadores más fuertes:
+This bidirectional flow would be one of the strongest differentiators:
 
 ```mermaid
 flowchart TD
-    A["Pregunta o selección visual"] --> B["Agente planifica investigación"]
-    B --> C["ClickHouse ejecuta análisis"]
-    C --> D["UI generativa"]
-    D --> E["Usuario explora mapa o timeline"]
+    A["Question or visual selection"] --> B["Agent plans investigation"]
+    B --> C["ClickHouse runs analysis"]
+    C --> D["Generative UI"]
+    D --> E["User explores map or timeline"]
     E --> B
 ```
 
-## El “wow moment” de la demo
+## The demo's “wow moment”
 
-Yo prepararía este guion:
+I would prepare this script:
 
-1. Preguntan: “What was the strangest flight over Florida yesterday?”
+1. They ask: “What was the strangest flight over Florida yesterday?”
 
-2. El agente muestra un heatmap general y hace zoom automáticamente.
+2. The agent shows an overall heatmap and zooms in automatically.
 
-3. Aparece una ruta destacada con un score de anomalía.
+3. A highlighted route appears with an anomaly score.
 
-4. Se pulsa `Replay`.
+4. `Replay` is pressed.
 
-5. El avión se mueve por el mapa y la timeline marca:
+5. The aircraft moves across the map and the timeline marks:
 
-   - Descenso anormal.
-   - Cambio brusco de dirección.
+   - Abnormal descent.
+   - Sudden change of direction.
    - Holding pattern.
-   - Pérdida temporal de señal.
-   - Desvío respecto a vuelos similares.
+   - Temporary signal loss.
+   - Deviation relative to similar Flights.
 
-6. El agente explica:
+6. The agent explains:
 
    > “This flight ranked in the top 0.4% for route deviation among comparable aircraft in this region.”
 
-7. Se pulsa `Compare with normal traffic`.
+7. `Compare with normal traffic` is pressed.
 
-8. El mapa superpone:
+8. The map overlays:
 
-   - Ruta analizada.
-   - Corredor típico.
-   - Densidad histórica.
-   - Punto donde comenzó la desviación.
+   - The analyzed route.
+   - The typical corridor.
+   - Historical density.
+   - The point where the deviation began.
 
-Eso cuenta una historia. No parece un dashboard al que le añadieron chat.
+That tells a story. It does not look like a dashboard with chat added on.
 
-## Modos visuales
+## Visual modes
 
-El agente debería poder seleccionar y combinar componentes de un catálogo controlado:
+The agent should be able to select and combine Components from a controlled catalog:
 
-| Componente          | Propósito                                    |
-| ------------------- | -------------------------------------------- |
-| Live/replay map     | Reproducir movimientos                       |
-| H3 heatmap          | Mostrar densidad geográfica                  |
-| Route overlay       | Comparar trayectoria real vs. habitual       |
-| Altitude profile    | Altitud a través del tiempo                  |
-| Timeline            | Navegar temporalmente                        |
-| Anomaly cards       | Priorizar eventos interesantes               |
-| Comparison panel    | Comparar aeronaves, zonas o periodos         |
-| KPI strip           | Resumen de escala y severidad                |
-| Evidence table      | Mostrar datos que respaldan la conclusión    |
-| Investigation graph | Relacionar aeronave, región, evento y patrón |
+| Component           | Purpose                                    |
+| ------------------- | ------------------------------------------ |
+| Live/replay map     | Replay movements                           |
+| H3 heatmap          | Show geographic density                    |
+| Route overlay       | Compare actual vs. usual trajectory        |
+| Altitude profile    | Altitude over time                         |
+| Timeline            | Navigate through time                      |
+| Anomaly cards       | Prioritize interesting events              |
+| Comparison panel    | Compare aircraft, zones or periods         |
+| KPI strip           | Summary of scale and severity              |
+| Evidence table      | Show the data backing the conclusion       |
+| Investigation graph | Relate aircraft, region, event and pattern |
 
-Lo importante es que el agente decida qué interfaz necesita. No debe mostrar todos los widgets siempre.
+What matters is that the agent decides which interface it needs. It should not always show every widget.
 
-## Investigaciones interesantes
+## Interesting investigations
 
-Además de consultas normales, prepararía herramientas especializadas:
+Beyond normal queries, I would prepare specialized Tools:
 
 ### 1. Route anomaly detection
 
-Detectar:
+Detect:
 
-- Giros bruscos.
-- Desviaciones de corredores habituales.
-- Cambios atípicos de altitud.
-- Velocidad anormal.
+- Sharp turns.
+- Deviations from usual corridors.
+- Atypical altitude changes.
+- Abnormal speed.
 - Holding patterns.
-- Posibles retornos al aeropuerto.
-- Trayectorias fragmentadas.
-- Desapariciones y reapariciones de señal.
+- Possible returns to the airport.
+- Fragmented trajectories.
+- Signal disappearances and reappearances.
 
 ### 2. Region intelligence
 
-El usuario dibuja un polígono sobre el mapa:
+The user draws a polygon on the map:
 
 > “What normally happens inside this area?”
 
-El agente genera:
+The agent generates:
 
-- Tráfico por hora.
-- Altitudes frecuentes.
-- Principales trayectorias.
-- Tipos de aeronave.
-- Días atípicos.
-- Comparación con otra zona.
+- Traffic by hour.
+- Frequent altitudes.
+- Main trajectories.
+- Aircraft types.
+- Atypical days.
+- Comparison with another zone.
 
 ### 3. Natural-language comparison
 
 > “Compare traffic around Tampa and Miami during the same hours.”
 
-La respuesta debe producir dos mapas sincronizados y gráficos comparativos, no varios párrafos.
+The response should produce two synchronized maps and comparative charts, not several paragraphs.
 
 ### 4. Search by visual behavior
 
 > “Find other flights that behaved like this one.”
 
-ClickHouse busca trayectorias con patrones similares y las superpone en el mapa.
+ClickHouse searches for trajectories with similar patterns and overlays them on the map.
 
 ### 5. Airspace time machine
 
-Un control tipo video:
+A video-style control:
 
 - Play/pause.
-- Velocidad `1×`, `10×`, `60×`.
-- Scrubbing temporal.
-- Eventos señalados sobre la timeline.
-- Cámara siguiendo una aeronave.
-- Tráfico circundante entrando y saliendo.
+- Speed `1×`, `10×`, `60×`.
+- Temporal scrubbing.
+- Events marked on the timeline.
+- Camera following an aircraft.
+- Surrounding traffic entering and leaving.
 
-Esta probablemente sea la funcionalidad más memorable visualmente.
+This is probably the most visually memorable feature.
 
-## Cómo demostrar realmente ClickHouse
+## How to truly showcase ClickHouse
 
-No escondan ClickHouse detrás del agente. Hagan visible por qué resulta esencial:
+Do not hide ClickHouse behind the agent. Make it visible why it is essential:
 
-- Miles o millones de posiciones analizadas.
-- Consultas geoespaciales por bounding box o polígono.
-- Agregaciones H3 para los heatmaps.
-- Window functions para aceleración, rumbo y cambios de altitud.
-- Materialized views para resoluciones de mapa diferentes.
-- Comparación contra baselines históricos.
-- Consultas progresivas: resultado aproximado inmediato y refinamiento posterior.
+- Thousands or millions of positions analyzed.
+- Geospatial queries by Bounding Box or polygon.
+- H3 aggregations for the heatmaps.
+- Window functions for acceleration, heading and altitude changes.
+- Materialized views for different map resolutions.
+- Comparison against historical baselines.
+- Progressive queries: immediate approximate result and later refinement.
 
-Una pequeña indicación en la UI puede mostrar:
+A small indicator in the UI can show:
 
 > 38.2M positions scanned · 184 ms · ClickHouse
 
-Eso convierte la velocidad en parte de la experiencia.
+That turns speed into part of the experience.
 
-## Papel real de Trigger.dev
+## Trigger.dev's real role
 
-Trigger.dev no debería limitarse a ejecutar una consulta SQL. Úsenlo para la investigación durable:
+Trigger.dev should not be limited to running a SQL query. Use it for the durable investigation:
 
-1. El agente interpreta la intención.
-2. Define un plan de investigación.
-3. Ejecuta consultas en paralelo.
-4. Calcula patrones o anomalías.
-5. Evalúa si necesita profundizar.
-6. Genera la especificación de UI.
-7. Transmite cada resultado a medida que está disponible.
+1. The agent interprets the intent.
+2. It defines an investigation plan.
+3. It runs queries in parallel.
+4. It computes patterns or anomalies.
+5. It evaluates whether it needs to dig deeper.
+6. It generates the UI specification.
+7. It streams each result as it becomes available.
 
-Trigger.dev ofrece tareas durables, retries, queues, observabilidad y streaming, por lo que pueden mostrar una investigación que continúa incluso si se refresca la página. [Documentación de agentes](https://trigger.dev/docs/guides/ai-agents/overview), [patrones con OpenAI Agents SDK](https://trigger.dev/docs/guides/example-projects/openai-agents-sdk-typescript-playground).
+Trigger.dev offers durable tasks, retries, queues, observability and streaming, so you can show an investigation that continues even if the page is refreshed. [Agent documentation](https://trigger.dev/docs/guides/ai-agents/overview), [patterns with the OpenAI Agents SDK](https://trigger.dev/docs/guides/example-projects/openai-agents-sdk-typescript-playground).
 
-En la UI se podría ver el progreso:
+The UI could show the progress:
 
 - Understanding mission
 - Scanning 38M positions
@@ -195,9 +195,9 @@ En la UI se podría ver el progreso:
 - Comparing historical patterns
 - Building investigation
 
-Esto hace visible que existe un agente trabajando, no una única llamada al LLM.
+This makes it visible that there is an agent at work, not a single LLM call.
 
-## Arquitectura conceptual
+## Conceptual architecture
 
 ```mermaid
 flowchart TD
@@ -212,7 +212,7 @@ flowchart TD
     H --> E
 ```
 
-No permitiría al modelo generar SQL completamente libre y renderizar componentes arbitrarios. Le daría herramientas semánticas:
+I would not allow the model to generate completely free-form SQL and render arbitrary Components. I would give it semantic Tools:
 
 - `searchFlights`
 - `aggregateAirspace`
@@ -222,44 +222,44 @@ No permitiría al modelo generar SQL completamente libre y renderizar componente
 - `findSimilarTrajectories`
 - `explainAnomaly`
 
-Y una gramática de UI validada con Zod/JSON Schema.
+And a UI grammar validated with Zod/JSON Schema.
 
-## Alcance recomendado para la hackathon
+## Recommended scope for the hackathon
 
-### Imprescindible
+### Must-have
 
-- Mapa Mapbox.
-- Chat durable.
-- Selección mapa → contexto del agente.
-- Heatmap H3.
-- Replay temporal.
-- Vista de una trayectoria.
-- Un detector de anomalías convincente.
-- Comparación contra baseline.
-- UI generada desde un catálogo de componentes.
-- Queries y métricas respaldadas por ClickHouse.
+- Mapbox map.
+- Durable chat.
+- Map selection → agent context.
+- H3 heatmap.
+- Temporal replay.
+- View of a single trajectory.
+- One convincing anomaly detector.
+- Comparison against a baseline.
+- UI generated from a Component catalog.
+- Queries and metrics backed by ClickHouse.
 
-### Si queda tiempo
+### If time allows
 
-- Dibujar regiones sobre el mapa.
-- Dos mapas sincronizados.
-- Investigación compartible mediante URL.
+- Drawing regions on the map.
+- Two synchronized maps.
+- Investigation shareable via URL.
 - “Find similar flights”.
-- Informe final visual.
-- Explicación audible estilo control aéreo.
+- A visual final report.
+- An audible air-traffic-control-style explanation.
 
-### Evitar inicialmente
+### Avoid initially
 
-- Intentar cubrir todo el mundo en tiempo real.
-- Predicción real de accidentes.
-- Afirmar causas que el dataset no puede demostrar.
-- Muchos agentes especializados sin una utilidad visible.
-- Depender de la API live durante la presentación.
+- Trying to cover the whole world in real time.
+- Actual accident prediction.
+- Claiming causes the dataset cannot prove.
+- Many specialized agents without a visible utility.
+- Depending on the live API during the presentation.
 
-OpenSky ofrece datos live e históricos, pero tiene límites y condiciones de uso; para una demo robusta conviene importar previamente un dataset científico o una ventana histórica en ClickHouse. Además, OpenSky aclara que no proporciona información comercial como horarios, retrasos, cancelaciones o pasajeros. [Datos de OpenSky](https://opensky-network.org/data), [FAQ y limitaciones](https://opensky-network.org/about/faq), [condiciones de uso](https://opensky-network.org/about/terms-of-use).
+OpenSky offers live and historical data, but it has limits and terms of use; for a robust demo it is best to pre-import a scientific dataset or a historical window into ClickHouse. Additionally, OpenSky clarifies that it does not provide commercial information such as schedules, delays, cancellations or passengers. [OpenSky data](https://opensky-network.org/data), [FAQ and limitations](https://opensky-network.org/about/faq), [terms of use](https://opensky-network.org/about/terms-of-use).
 
-Mi apuesta concreta sería:
+My concrete bet would be:
 
 > SkyLens: an agentic airspace investigation canvas that turns billions of aircraft positions into interactive, evidence-backed stories.
 
-Eso es bastante más competitivo que “chat with flight data”, mantiene un alcance realizable y permite que ClickHouse, Trigger.dev y la UI avanzada sean protagonistas reales.
+That is considerably more competitive than “chat with flight data”, keeps the scope achievable, and lets ClickHouse, Trigger.dev and the advanced UI be the real protagonists.

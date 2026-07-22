@@ -1,20 +1,20 @@
 #!/usr/bin/env bun
 /**
- * Reverse proxy de OpenSky para el homeserver. OpenSky bloquea las IPs de
- * datacenter (ADR-0006), así que el worker de Trigger cloud no puede llamarlo
- * directo: sus peticiones entran aquí por un Cloudflare Tunnel y salen por la
- * IP residencial. Standalone a propósito: solo Bun, cero dependencias — se
- * copia este archivo al homeserver y se corre bajo systemd.
+ * OpenSky reverse proxy for the homeserver. OpenSky blocks datacenter IPs
+ * (ADR-0006), so the Trigger cloud worker can't call it directly: its
+ * requests enter here through a Cloudflare Tunnel and leave via the
+ * residential IP. Standalone on purpose: Bun only, zero dependencies — copy
+ * this file to the homeserver and run it under systemd.
  *
- * Rutas (capability URL: el primer segmento del path es el secreto, así el
- * cliente solo necesita la env OPENSKY_BASE_URL = https://<tunnel>/<token>):
- *   GET /healthz                → ok, sin auth (monitoreo)
+ * Routes (capability URL: the first path segment is the secret, so the
+ * client only needs the env OPENSKY_BASE_URL = https://<tunnel>/<token>):
+ *   GET /healthz                → ok, no auth (monitoring)
  *   ANY /<token>/api/...        → OPENSKY_API_UPSTREAM/api/...
  *   ANY /<token>/auth/...       → OPENSKY_AUTH_UPSTREAM/auth/...
- * Cualquier otra ruta o token inválido → 404, sin distinguir el motivo.
+ * Any other route or an invalid token → 404, without revealing why.
  *
- * Env: PROXY_TOKEN (obligatoria, ≥16 chars: sin ella esto sería un open
- * proxy público), OPENSKY_API_UPSTREAM, OPENSKY_AUTH_UPSTREAM, PORT,
+ * Env: PROXY_TOKEN (required, ≥16 chars: without it this would be a public
+ * open proxy), OPENSKY_API_UPSTREAM, OPENSKY_AUTH_UPSTREAM, PORT,
  * UPSTREAM_TIMEOUT_MS.
  */
 import { timingSafeEqual } from "node:crypto";
@@ -51,9 +51,9 @@ export function configFromEnv(env: Env = process.env): ProxyConfig {
   };
 }
 
-/** El cliente de jobs solo interpreta estos headers de respuesta (client.ts);
- * el resto no se propaga. content-encoding/length quedan fuera adrede: fetch
- * ya descomprimió el body. */
+/** The jobs client only interprets these response headers (client.ts); the
+ * rest is not forwarded. content-encoding/length are left out on purpose:
+ * fetch already decompressed the body. */
 const RESPONSE_HEADERS = [
   "content-type",
   "x-rate-limit-remaining",

@@ -1,94 +1,94 @@
 # Reference: Trigger.dev ClickHouse Chat Agent
 
-Documentación de referencia del ejemplo oficial de Trigger.dev — un agente de chat que responde preguntas en lenguaje natural sobre datos en ClickHouse y las presenta como charts, tablas, stat cards y mapas interactivos (generative UI).
+Reference documentation for the official Trigger.dev example — a chat agent that answers natural-language questions about data in ClickHouse and presents them as charts, tables, stat cards and interactive maps (generative UI).
 
-**Fuentes:**
+**Sources:**
 
-- Guía: <https://trigger.dev/docs/guides/example-projects/clickhouse-chat-agent>
+- Guide: <https://trigger.dev/docs/guides/example-projects/clickhouse-chat-agent>
 - Repo: <https://github.com/triggerdotdev/examples/tree/main/clickhouse-chat-agent>
-- Código del agente (abajo, completo): <https://github.com/triggerdotdev/examples/blob/main/clickhouse-chat-agent/src/trigger/clickhouse-agent.ts>
+- Agent code (below, in full): <https://github.com/triggerdotdev/examples/blob/main/clickhouse-chat-agent/src/trigger/clickhouse-agent.ts>
 
-_Guardado como referencia el 2026-07-17. Es una copia estática — verificar contra las fuentes antes de basar decisiones importantes en ella._
+_Saved as a reference on 2026-07-17. This is a static copy — verify against the sources before basing important decisions on it._
 
 ---
 
 ## Overview
 
-Ejemplo fullstack: un agente de chat inteligente que responde preguntas en lenguaje natural sobre el contenido de una base ClickHouse. En vez de devolver respuestas en texto, presenta los datos como **charts, tablas, stat cards y mapas interactivos**. Combina el framework de AI chat de Trigger.dev, el cliente Node.js de ClickHouse y capacidades de generative UI.
+Fullstack example: an intelligent chat agent that answers natural-language questions about the contents of a ClickHouse database. Instead of returning text answers, it presents the data as **charts, tables, stat cards and interactive maps**. It combines Trigger.dev's AI chat framework, the ClickHouse Node.js client and generative UI capabilities.
 
 ## Stack
 
-- **Trigger.dev AI chat** — sesiones de agente y manejo de turnos
-- **AI Prompts** — system prompts versionados con overrides desde el dashboard
-- **ClickHouse Node.js client** — queries vía HTTPS
-- **AI SDK** con **Anthropic Claude** — modelo y tool calling
-- **json-render** con `@json-render/shadcn` — componentes de generative UI
-- **Next.js** — app de chat usando `useTriggerChatTransport`
-- **shadcn charts** (Recharts) y **mapcn** (MapLibre GL con tiles CARTO)
+- **Trigger.dev AI chat** — agent sessions and turn handling
+- **AI Prompts** — versioned system prompts with overrides from the dashboard
+- **ClickHouse Node.js client** — queries over HTTPS
+- **AI SDK** with **Anthropic Claude** — model and tool calling
+- **json-render** with `@json-render/shadcn` — generative UI components
+- **Next.js** — chat app using `useTriggerChatTransport`
+- **shadcn charts** (Recharts) and **mapcn** (MapLibre GL with CARTO tiles)
 
-## Características clave
+## Key features
 
-- **Generative UI**: el tool `renderVisualization` acepta specs JSON para visualizar datos. Si la validación falla, los errores vuelven al modelo para que corrija la spec y reintente.
-- **Catálogo unificado**: un solo módulo genera tanto la referencia de componentes del system prompt como la validación de los tool calls — evita drift entre prompt y renderer.
-- **Prompts versionados**: los prompts definidos con `prompts.define()` se resuelven por-run y son overridables desde el dashboard sin redeploy.
-- **Schema discovery**: tools como `listTables` y `describeTable` leen metadata desde `system.tables` usando query params bindeados (previene SQL injection).
-- **Read-only enforcement**: `runQuery` fuerza solo statements SELECT mediante validación en código + settings de ClickHouse (`readonly=2`, cap de 1.000 filas, timeout de 30s).
-- **Self-correcting**: los errores de query vuelven al modelo como output del tool; el agente lee el error de ClickHouse, corrige el SQL y reintenta.
+- **Generative UI**: the `renderVisualization` tool accepts JSON specs to visualize data. If validation fails, the errors go back to the model so it can fix the spec and retry.
+- **Unified catalog**: a single module generates both the system prompt's component reference and the tool call validation — avoiding drift between prompt and renderer.
+- **Versioned prompts**: prompts defined with `prompts.define()` are resolved per-run and can be overridden from the dashboard without a redeploy.
+- **Schema discovery**: tools like `listTables` and `describeTable` read metadata from `system.tables` using bound query params (prevents SQL injection).
+- **Read-only enforcement**: `runQuery` enforces SELECT-only statements through in-code validation + ClickHouse settings (`readonly=2`, 1,000-row cap, 30s timeout).
+- **Self-correcting**: query errors go back to the model as tool output; the agent reads the ClickHouse error, fixes the SQL and retries.
 
-## Arquitectura
+## Architecture
 
-### El agente
+### The agent
 
-Usa `chat.agent()` con un AI Prompt versionado. El system prompt incluye guía para el analista y una referencia de componentes generada dinámicamente desde el catálogo. Guardar el prompt resuelto con `chat.prompt.set()` permite que `chat.toStreamTextOptions()` provea el system text, la config del modelo y la telemetría.
+Uses `chat.agent()` with a versioned AI Prompt. The system prompt includes analyst guidance and a component reference generated dynamically from the catalog. Storing the resolved prompt with `chat.prompt.set()` lets `chat.toStreamTextOptions()` provide the system text, the model config and the telemetry.
 
-### Generative UI y catálogo compartido
+### Generative UI and shared catalog
 
-Un único módulo de catálogo define los componentes disponibles (Card, Grid, Table, BarChart, PointMap, Stat, etc.). Ese módulo genera: la referencia de componentes del system prompt, la validación de las specs de los tool calls, y los mensajes de error para la corrección del modelo. El tool `renderVisualization` acepta specs planas de json-render con los resultados de la query inlineados; las specs inválidas vuelven al modelo.
+A single catalog module defines the available components (Card, Grid, Table, BarChart, PointMap, Stat, etc.). That module generates: the system prompt's component reference, the validation of the tool call specs, and the error messages for model correction. The `renderVisualization` tool accepts flat json-render specs with the query results inlined; invalid specs go back to the model.
 
-### Frontend Next.js
+### Next.js frontend
 
-La UI de chat usa `useChat` con `useTriggerChatTransport`, lo que permite al browser suscribirse directamente a los streams de la sesión. El render de mensajes distingue entre texto (markdown) y tool parts (componentes de visualización json-render). Un registry de componentes mapea las definiciones del catálogo a implementaciones React.
+The chat UI uses `useChat` with `useTriggerChatTransport`, which lets the browser subscribe directly to the session's streams. Message rendering distinguishes between text (markdown) and tool parts (json-render visualization components). A component registry maps the catalog definitions to React implementations.
 
-### Diseño del query tool
+### Query tool design
 
-`runQuery` implementa doble protección read-only: (1) validación a nivel código (regex que solo acepta statements tipo SELECT) y (2) settings de base (`readonly=2` con límites de filas y timeouts). El manejo de errores devuelve las fallas al modelo en lugar de lanzar excepción, habilitando la auto-corrección.
+`runQuery` implements dual read-only protection: (1) code-level validation (a regex that only accepts SELECT-style statements) and (2) database settings (`readonly=2` with row limits and timeouts). Error handling returns failures to the model instead of throwing an exception, enabling self-correction.
 
 ## Setup
 
-Variables de entorno en el dashboard de Trigger.dev:
+Environment variables in the Trigger.dev dashboard:
 
 - `CLICKHOUSE_URL`
 - `ANTHROPIC_API_KEY`
 
-Variables en el `.env` local:
+Variables in the local `.env`:
 
 - `TRIGGER_PROJECT_REF`
 - `TRIGGER_SECRET_KEY`
 
-Correr en dos terminales:
+Run in two terminals:
 
 ```bash
-pnpm dev:trigger   # proceso del agente
-pnpm dev           # app Next.js
+pnpm dev:trigger   # agent process
+pnpm dev           # Next.js app
 ```
 
-Acceder en `http://localhost:3000`.
+Access it at `http://localhost:3000`.
 
-## Ejemplo de uso
+## Usage example
 
-Con datasets como NYC Taxi cargados, el usuario puede pedir dashboards de volumen diario de viajes, patrones de demanda por hora y desglose de ingresos por tipo de pago. El agente genera stat cards, charts y diagramas de torta compuestos en cards. Las queries geográficas producen mapas interactivos con marcadores escalados por tamaño.
+With datasets like NYC Taxi loaded, the user can ask for dashboards of daily trip volume, hourly demand patterns and revenue breakdown by payment type. The agent generates stat cards, charts and pie charts composed inside cards. Geographic queries produce interactive maps with size-scaled markers.
 
-## Archivos clave de la implementación
+## Key implementation files
 
-- **Agente y tools**: `src/trigger/clickhouse-agent.ts` (código completo abajo)
-- **Sistema de catálogo**: `src/lib/catalog.ts`
-- **Registry de componentes**: `src/lib/registry.tsx`
-- **UI de chat**: `src/components/chat.tsx`
+- **Agent and tools**: `src/trigger/clickhouse-agent.ts` (full code below)
+- **Catalog system**: `src/lib/catalog.ts`
+- **Component registry**: `src/lib/registry.tsx`
+- **Chat UI**: `src/components/chat.tsx`
 - **Server actions**: `src/app/actions.ts`
 
 ---
 
-## Código completo: `src/trigger/clickhouse-agent.ts`
+## Full code: `src/trigger/clickhouse-agent.ts`
 
 ```typescript
 import { prompts } from "@trigger.dev/sdk";

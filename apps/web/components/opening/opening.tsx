@@ -12,7 +12,7 @@ import {
   useTransform,
   type MotionValue,
 } from "motion/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@repo/ui/components/button";
 import {
@@ -128,6 +128,21 @@ export function Opening() {
     setLocked(true);
     window.scrollTo({ top: 0, behavior: "instant" });
   };
+
+  // The takeoff is driven by document scroll (the `h-[320vh]` track below).
+  // Once sealed, that scroll has served its purpose — but the document stays
+  // natively scrollable, leaving a dead scrollbar that travels nowhere beside
+  // the real messages scroller. Pin the document so the scroller is the only
+  // thing that scrolls in the chat phase.
+  useEffect(() => {
+    if (!locked) return;
+    const root = document.documentElement;
+    const prev = root.style.overflow;
+    root.style.overflow = "hidden";
+    return () => {
+      root.style.overflow = prev;
+    };
+  }, [locked]);
 
   // One-way journey: `progress` mirrors the spring until the sequence lands,
   // then freezes at 1 forever. Collapsing the scroll track below makes the

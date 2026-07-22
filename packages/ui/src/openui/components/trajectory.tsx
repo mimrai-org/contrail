@@ -1,13 +1,14 @@
 "use client";
 
 import type { ComponentRenderProps } from "@openuidev/react-lang";
-import { Pause, Play } from "lucide-react";
+import { Pause, Play, Video } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Map, {
   Layer,
   Source,
   type MapEvent,
   type MapMouseEvent,
+  type MapRef,
 } from "react-map-gl/mapbox";
 import {
   CartesianGrid,
@@ -22,6 +23,11 @@ import {
 import { Card, CardContent } from "@repo/ui/components/card";
 import { ChartContainer, type ChartConfig } from "@repo/ui/components/chart";
 import { Skeleton } from "@repo/ui/components/skeleton";
+import {
+  chaseCamera,
+  easeInOutQuad,
+  type ChaseTarget,
+} from "@repo/ui/openui/chase-camera";
 import {
   interpolatePosition,
   isEventLive,
@@ -112,6 +118,23 @@ const KIND_UNIT: Record<EventKind, string> = {
 
 const PATH_COLOR = "#38bdf8";
 
+/**
+ * The cinematic (chase-cam) camera pose and transition timings.
+ *
+ * Pitch is high but under Mapbox's 85° ceiling so the horizon and sky stay in
+ * frame. The entry eases over `ENTER_MS`; the per-frame follow only takes over
+ * *after* that, guarded by a ref, so the eased pitch-up is never fought by a
+ * jumpTo landing mid-transition.
+ */
+const CHASE_ZOOM = 13.5;
+const CHASE_PITCH = 72;
+const ENTER_MS = 1600;
+const EXIT_MS = 1100;
+/** Ground exaggeration for the DEM. 1.4 gives US training terrain visible relief without cartoonishness. */
+const TERRAIN_EXAGGERATION = 1.4;
+/** Id of the raster-DEM source that feeds `setTerrain`. Declared once, referenced imperatively. */
+const TERRAIN_DEM_ID = "mapbox-dem";
+
 const chartConfig = {
   altitude: { label: "Altitude", color: PATH_COLOR },
 } satisfies ChartConfig;
@@ -189,6 +212,21 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
   // guards against is invisible: a symbol layer with no image draws nothing.
   const [planeReady, setPlaneReady] = useState(false);
 
+  // The chase-cam mode. Off is the proven 2D top-down replay, untouched; on
+  // tilts the camera behind the aircraft over 3D terrain — same dark basemap,
+  // so entering is a single light camera move, not a style reload.
+  const [cinematic, setCinematic] = useState(false);
+
+  // The raw mapbox-gl instance, for the imperative camera work `easeTo`/
+  // `jumpTo`/`setTerrain` need — react-map-gl's declarative props cannot drive
+  // a per-frame follow.
+  const mapRef = useRef<MapRef>(null);
+  // Set true only once the entry transition has finished, so the per-frame
+  // follow (below) does not jumpTo into the middle of the eased pitch-up and
+  // tear the camera. A ref, not state: it gates a frame-rate effect and must
+  // not itself trigger renders.
+  const followReady = useRef(false);
+
   // Torn down on unmount so a Trajectory that disappears mid-drag does not
   // leave window listeners behind — the same class of leak as an orphaned
   // frame request, just quieter. Declared here, above every early return, so
@@ -249,6 +287,74 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
   );
 
   const marker = useMemo(() => interpolatePosition(path, clock), [path, clock]);
+
+  // The position the camera frames when replay has not started (or the marker
+  // is momentarily null): the first observed vector, facing the second.
+  const chaseAnchor: ChaseTarget | null = useMemo(() => {
+    if (marker) return marker;
+    const first = path[0];
+    if (!first) return null;
+    const next = path[1];
+    return {
+      lon: first.lon,
+      lat: first.lat,
+      bearing: next
+        ? (Math.atan2(next.lon - first.lon, next.lat - first.lat) * 180) / Math.PI
+        : 0,
+    };
+  }, [marker, path]);
+
+  // Enter/exit the chase cam. Same dark basemap in both modes, so there is no
+  // style reload to work around: the camera eases directly here. Enter raises
+  // terrain and flies into the chase pose; exit drops the tilt, refits the
+  // whole path and pulls the terrain back down.
+  useEffect(() => {
+    const map = mapRef.current?.getMap();
+    if (!map) return;
+
+    if (cinematic) {
+      if (!chaseAnchor) return;
+      followReady.current = false;
+      map.setTerrain({ source: TERRAIN_DEM_ID, exaggeration: TERRAIN_EXAGGERATION });
+      map.easeTo({
+        ...chaseCamera(chaseAnchor, { zoom: CHASE_ZOOM, pitch: CHASE_PITCH }),
+        duration: ENTER_MS,
+        easing: easeInOutQuad,
+      });
+      // Playing is what makes it cinematic — a paused chase over a still marker
+      // is just a tilted map. Start replay from the top if it is not running.
+      if (!playing) toggle();
+      const handoff = setTimeout(() => {
+        followReady.current = true;
+      }, ENTER_MS + 50);
+      return () => clearTimeout(handoff);
+    }
+
+    // Exit: drop back to the top-down pose and refit the whole path, then
+    // remove terrain once the tilt is gone so the ground does not visibly
+    // deflate under a still-pitched camera.
+    followReady.current = false;
+    map.easeTo({ pitch: 0, bearing: 0, duration: EXIT_MS, easing: easeInOutQuad });
+    const currentBounds = pathBounds(path);
+    if (currentBounds) {
+      map.fitBounds(currentBounds, { padding: 48, duration: EXIT_MS });
+    }
+    const clear = setTimeout(() => map.setTerrain(null), EXIT_MS + 50);
+    return () => clearTimeout(clear);
+    // chaseAnchor is intentionally excluded: this fires on the *mode* switch,
+    // not on every frame. The per-frame follow below owns tracking.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cinematic]);
+
+  // The follow. Runs each frame the marker moves, but only takes the wheel once
+  // the entry transition has handed off — before that, `easeTo` owns the
+  // camera and a jumpTo here would fight it.
+  useEffect(() => {
+    if (!cinematic || !followReady.current || !marker) return;
+    mapRef.current
+      ?.getMap()
+      .jumpTo(chaseCamera(marker, { zoom: CHASE_ZOOM, pitch: CHASE_PITCH }));
+  }, [cinematic, marker]);
 
   const markerGeojson = useMemo(
     () => ({
@@ -525,9 +631,13 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
             </div>
           ) : (
             <Map
+              ref={mapRef}
               mapboxAccessToken={token}
               initialViewState={{ bounds, fitBoundsOptions: { padding: 48 } }}
               mapStyle="mapbox://styles/mapbox/dark-v11"
+              // Mapbox's own ceiling; the chase pose sits under it so the sky
+              // stays in frame rather than the camera going fully horizontal.
+              maxPitch={85}
               interactiveLayerIds={["trajectory-events"]}
               onLoad={(event: MapEvent) => {
                 void addPlaneImage(event.target).then(setPlaneReady);
@@ -536,6 +646,30 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
               onMouseLeave={() => setActiveEvent(null)}
               style={{ width: "100%", height: "100%" }}
             >
+              {/* Terrain source and sky, declared always but inert until the
+                  chase-cam effect calls setTerrain and tilts the camera —
+                  invisible at pitch 0 with no terrain, so they cost the 2D
+                  view nothing. */}
+              <Source
+                id={TERRAIN_DEM_ID}
+                type="raster-dem"
+                url="mapbox://mapbox.mapbox-terrain-dem-v1"
+                tileSize={512}
+                maxzoom={14}
+              />
+              <Layer
+                id="trajectory-sky"
+                type="sky"
+                paint={{
+                  "sky-type": "atmosphere",
+                  "sky-atmosphere-sun": [0, 0],
+                  "sky-atmosphere-sun-intensity": 5,
+                }}
+              />
+              {/* The ground track. Draped on the terrain in cinematic, drawn
+                  flat in 2D — one line either way, so the trail and marker stay
+                  visibly on the path rather than floating at altitude off the
+                  chase camera's frame. */}
               <Source id="trajectory-path-src" type="geojson" data={pathGeojson}>
                 <Layer
                   id="trajectory-path"
@@ -621,6 +755,30 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
               </Source>
             </Map>
           )}
+          {/* Cinematic letterbox + label. Bars grow from zero height and the
+              label fades, both on the same easing as the camera, so the frame
+              closing in and the camera tilting read as one gesture. Purely
+              decorative and pointer-transparent — the map underneath keeps
+              every interaction. */}
+          {bounds != null ? (
+            <>
+              <div
+                className="pointer-events-none absolute inset-x-0 top-0 bg-black/85 transition-all duration-[1600ms] ease-in-out"
+                style={{ height: cinematic ? "8%" : "0%" }}
+              />
+              <div
+                className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/85 transition-all duration-[1600ms] ease-in-out"
+                style={{ height: cinematic ? "8%" : "0%" }}
+              />
+              <div
+                className="pointer-events-none absolute bottom-[9%] left-3 flex items-center gap-1.5 font-mono text-[10px] tracking-[0.18em] text-white/80 uppercase transition-opacity duration-700"
+                style={{ opacity: cinematic ? 1 : 0 }}
+              >
+                <span className="inline-block size-1.5 animate-pulse rounded-full bg-red-500" />
+                Chase cam
+              </div>
+            </>
+          ) : null}
           {notice && bounds != null ? (
             <div className="bg-background/80 text-muted-foreground absolute top-2 left-2 max-w-[80%] rounded px-2 py-1 text-xs backdrop-blur">
               {notice}
@@ -678,6 +836,24 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
               <span className="text-muted-foreground font-mono text-xs tabular-nums">
                 {formatClock(clock)} UTC
               </span>
+
+              {/* Chase cam. Terrain-relative, so it never claims an altitude
+                  the aircraft did not report — the reason it is a chase and not
+                  a cockpit POV. Pushed to the right, apart from the transport,
+                  because it changes the whole view rather than the playhead. */}
+              <button
+                type="button"
+                onClick={() => setCinematic((on) => !on)}
+                aria-pressed={cinematic}
+                className={
+                  cinematic
+                    ? "border-primary/50 text-foreground ml-auto flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition-colors"
+                    : "border-border text-muted-foreground hover:text-foreground ml-auto flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition-colors"
+                }
+              >
+                <Video className="size-3.5" />
+                {cinematic ? "Exit cinematic" : "Cinematic"}
+              </button>
             </div>
           ) : null}
 

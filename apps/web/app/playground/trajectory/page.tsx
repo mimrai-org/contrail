@@ -35,6 +35,14 @@ export default function TrajectoryConcept() {
           the map and the altitude profile. Hover a marker in either — or an
           entry in the legend — to light up its twin.
         </p>
+        <p className="text-muted-foreground mt-2 text-sm">
+          Press <span className="text-foreground font-medium">Cinematic</span> in
+          the transport bar to tilt the camera behind the aircraft over 3D
+          terrain and fly the orbit from a chase view — the 2D top-down replay is
+          one press away and untouched. The chase is terrain-relative on purpose:
+          the demo subject&apos;s altitude is ~70% null, and a chase camera never
+          has to invent a height the aircraft did not report.
+        </p>
       </header>
 
       <div className="mt-10 flex flex-col gap-12">

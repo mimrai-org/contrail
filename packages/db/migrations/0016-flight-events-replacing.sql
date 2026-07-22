@@ -22,10 +22,11 @@
 -- and honesty notes there still hold — see 0010 for the full column rationale.
 --
 -- Reads that must not double-count a not-yet-merged (truncated, complete) pair
--- dedup EXPLICITLY (ORDER BY ended_at, LIMIT 1 BY the identity) rather than with
--- FINAL — ClickHouse Cloud's SharedMergeTree rejects FINAL. The engine's own
--- dedup is a storage optimisation that collapses duplicates at merge time; read
--- correctness does not depend on it. See anomaly-ranking.ts, flight-events-read.ts.
+-- dedup EXPLICITLY (ORDER BY ended_at, LIMIT 1 BY the identity) rather than
+-- with FINAL, which would pay a merge at read time on every query. The engine's
+-- own dedup is a storage optimisation that collapses duplicates at merge time;
+-- read correctness does not depend on it. See anomaly-ranking.ts,
+-- flight-events-read.ts.
 CREATE TABLE IF NOT EXISTS flight_events (
     icao24 LowCardinality(String),
     callsign String,

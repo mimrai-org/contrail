@@ -145,3 +145,10 @@ export {
   type SwarmDay,
   type FlightSwarmParams,
 } from "./queries/flight-swarm";
+export {
+  queryTrafficDensity,
+  queryTrafficDensityCoverage,
+  type TrafficDensityRow,
+  type TrafficDensityParams,
+  type TrafficDensityCoverage,
+} from "./queries/traffic-density";

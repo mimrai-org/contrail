@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  buildTokenUrl,
   OAuthCredentialError,
   TokenManager,
 } from "../src/opensky/token-manager";
@@ -9,6 +10,11 @@ const account = {
   clientId: "client-a",
   clientSecret: "secret-a",
 };
+
+/** Injected wherever the URL is asserted so the test stays hermetic: the
+ * module-level TOKEN_URL depends on OPENSKY_BASE_URL, which bun test picks
+ * up from .env.local. */
+const testTokenUrl = "https://opensky.test/token";
 
 function tokenResponse(token: string, expiresIn = 1800): Response {
   return new Response(
@@ -41,16 +47,38 @@ function recordingFetch(responses: Response[]): {
   return { calls, fetchImpl };
 }
 
+describe("buildTokenUrl", () => {
+  test("defaults to the public OpenSky auth host", () => {
+    expect(buildTokenUrl()).toBe(
+      "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token",
+    );
+  });
+
+  test("appends the token path to a custom base", () => {
+    expect(buildTokenUrl("https://proxy.example.com")).toBe(
+      "https://proxy.example.com/auth/realms/opensky-network/protocol/openid-connect/token",
+    );
+  });
+
+  test("strips trailing slashes from the base", () => {
+    expect(buildTokenUrl("https://proxy.example.com///")).toBe(
+      "https://proxy.example.com/auth/realms/opensky-network/protocol/openid-connect/token",
+    );
+  });
+});
+
 describe("TokenManager", () => {
   test("requests the token with form-encoded client credentials", async () => {
     const { calls, fetchImpl } = recordingFetch([tokenResponse("tok1")]);
-    const manager = new TokenManager(account, { fetchImpl, now: () => 0 });
+    const manager = new TokenManager(account, {
+      fetchImpl,
+      now: () => 0,
+      tokenUrl: testTokenUrl,
+    });
 
     expect(await manager.getToken()).toBe("tok1");
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toBe(
-      "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token",
-    );
+    expect(calls[0]?.url).toBe(testTokenUrl);
     expect(calls[0]?.contentType).toContain(
       "application/x-www-form-urlencoded",
     );

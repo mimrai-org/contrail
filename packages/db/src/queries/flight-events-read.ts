@@ -116,9 +116,9 @@ export async function queryFlightEvents({
           points
       FROM (
           -- Dedup the retained history to one row per Event identity, keeping
-          -- the most complete (max ended_at). Explicit rather than FINAL:
-          -- ClickHouse Cloud's SharedMergeTree rejects FINAL, and this is
-          -- correct between merges and on any engine.
+          -- the most complete (max ended_at). Explicit rather than FINAL: no
+          -- merge is paid at read time, and this is correct between merges and
+          -- on any engine.
           SELECT icao24, callsign, kind, started_at, ended_at, magnitude, lon, lat, alt_m, points, event_id
           FROM flight_events
           WHERE icao24 = {icao24: String}

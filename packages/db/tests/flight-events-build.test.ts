@@ -42,11 +42,10 @@ describe("INSERT_COLUMNS", () => {
 });
 
 /** Counts distinct Event identities, not physical rows — the deduplicated
- * logical view. `uniqExact` over the identity tuple, not FINAL: ClickHouse
- * Cloud's SharedMergeTree rejects FINAL, and this holds on any engine whether or
- * not a background merge has collapsed the re-detected duplicates yet. That is
- * exactly the guarantee under test: re-detecting an interval adds no new
- * identities. */
+ * logical view. `uniqExact` over the identity tuple, not FINAL: it needs no
+ * read-time merge, and it holds on any engine whether or not a background merge
+ * has collapsed the re-detected duplicates yet. That is exactly the guarantee
+ * under test: re-detecting an interval adds no new identities. */
 async function countEvents(): Promise<number> {
   const resultSet = await clickhouse().query({
     query: "SELECT uniqExact((kind, icao24, started_at)) AS n FROM flight_events",

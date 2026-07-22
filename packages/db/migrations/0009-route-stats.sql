@@ -1,8 +1,8 @@
 -- STD-04: `flights` is static after the seed, so aggregating its 66M rows on
 -- every queryTopRoutes call (~4 s) buys no freshness. This derived table is
 -- rebuilt from `flights` after each seed (src/route-stats.ts, staging +
--- EXCHANGE) and holds one row per (origin, destination) — a few tens of
--- thousands of rows, so any sort/limit on it is trivial.
+-- EXCHANGE) and holds one row per (origin, destination) — ~1.6M rows, a ~40×
+-- reduction that keeps any sort/limit on it cheap.
 --
 -- Coordinates are Nullable ON PURPOSE (STD-08): the flightlist CSV loses
 -- missing positions to the Float64 default 0 (input_format_null_as_default),

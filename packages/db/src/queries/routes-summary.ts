@@ -17,6 +17,12 @@ export interface RoutesSummaryParams {
  * Headline shape of the route network: how many distinct routes exist, how
  * many flights they carry, and the busiest handful by name.
  *
+ * Served from the `route_stats` derived table (STD-04): one row per
+ * (origin, destination) with a precomputed flight count, so both queries scan
+ * ~1.6M tiny rows instead of aggregating the 66M-row `flights` table twice
+ * per call. No empty-code filter here — the rebuild (src/route-stats.ts)
+ * already excludes rows with an empty origin or destination.
+ *
  * Backs the agent's `summarizeRoutes` tool. The Routemap draws its arcs from
  * queryTopRoutes via the web read API — this returns only what the model needs
  * in order to talk about the network.
@@ -25,27 +31,26 @@ export async function querySummarizeRoutes({
   top = 5,
   includeLocalFlights = false,
 }: RoutesSummaryParams = {}): Promise<RoutesSummaryRow> {
-  const localFilter = includeLocalFlights ? "" : "AND origin != destination";
+  const localFilter = includeLocalFlights ? "" : "WHERE origin != destination";
 
+  // sum() widens UInt32 to UInt64, which JSONEachRow serializes as a quoted
+  // string; the totals fit UInt32 comfortably, so cast back to keep numbers.
   const totalsSet = await clickhouse().query({
     query: `
       SELECT
-          toUInt32(uniqExact((origin, destination))) AS routes,
-          toUInt32(count())                          AS flights
-      FROM flights
-      WHERE origin != '' AND destination != ''
-        ${localFilter}
+          toUInt32(count())      AS routes,
+          toUInt32(sum(flights)) AS flights
+      FROM route_stats
+      ${localFilter}
     `,
     format: "JSONEachRow",
   });
 
   const topSet = await clickhouse().query({
     query: `
-      SELECT origin, destination, toUInt32(count()) AS flights
-      FROM flights
-      WHERE origin != '' AND destination != ''
-        ${localFilter}
-      GROUP BY origin, destination
+      SELECT origin, destination, flights
+      FROM route_stats
+      ${localFilter}
       ORDER BY flights DESC
       LIMIT {top: UInt32}
     `,

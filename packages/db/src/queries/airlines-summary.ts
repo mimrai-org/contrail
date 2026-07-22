@@ -1,4 +1,5 @@
 import { clickhouse } from "../client";
+import { formatScanBadge, readScanStats, type ScanStats } from "../scan-stats";
 import { assertIntInRange } from "./validate";
 
 export interface AirlineImpactRow {
@@ -17,6 +18,13 @@ export interface AirlinesSummaryParams {
   top?: number;
 }
 
+export interface AirlinesSummary {
+  airlines: AirlineImpactRow[];
+  scan: ScanStats;
+  /** Pre-rendered badge, e.g. `1.1K airline-months scanned · 6 ms · ClickHouse`. */
+  scanBadge: string;
+}
+
 /**
  * How the busiest airlines weathered COVID, served from airline_stats_monthly
  * (STD-04). Backs the agent's summarizeAirlines tool — a compact comparison
@@ -24,7 +32,7 @@ export interface AirlinesSummaryParams {
  */
 export async function querySummarizeAirlines({
   top = 8,
-}: AirlinesSummaryParams = {}): Promise<{ airlines: AirlineImpactRow[] }> {
+}: AirlinesSummaryParams = {}): Promise<AirlinesSummary> {
   assertIntInRange("top", top, 1, 20);
 
   const resultSet = await clickhouse().query({
@@ -45,6 +53,9 @@ export async function querySummarizeAirlines({
     query_params: { top },
   });
 
+  // Before json(): the headers carry the statistics, and consuming the stream
+  // first makes it easy to lose the ResultSet that holds them.
+  const scan = readScanStats(resultSet);
   const raw = await resultSet.json<{
     airline: string;
     flights2019: number;
@@ -67,5 +78,10 @@ export async function querySummarizeAirlines({
           ? 0
           : Math.round((row.flights2021H1 / row.flights2019H1) * 1000) / 10,
     })),
+    scan,
+    // "airline-months": airline_stats_monthly holds one row per airline per
+    // month, and that pair is what this query actually reads. "flights" would
+    // claim the scan the rollup exists to avoid paying live.
+    scanBadge: formatScanBadge(scan, "airline-months"),
   };
 }

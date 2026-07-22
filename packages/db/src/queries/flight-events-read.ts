@@ -1,4 +1,5 @@
 import { clickhouse } from "../client";
+import { formatScanBadge, readScanStats, type ScanStats } from "../scan-stats";
 import { EVENT_KINDS, type EventKind, type FlightEventRow } from "./flight-events";
 import { assertIcao24, assertInterval } from "./validate";
 
@@ -86,12 +87,33 @@ export async function queryEventExtent(): Promise<EventExtent | null> {
   };
 }
 
-export async function queryFlightEvents({
-  icao24,
-  from,
-  to,
-  kind,
-}: FlightEventsParams): Promise<FlightEventRow[]> {
+/**
+ * The Events plus the provenance of the read that found them.
+ *
+ * Only the `withScan` overload returns this. The Trajectory marker fetch keeps
+ * the bare rows it has always serialised — markers annotate a picture, and a
+ * badge belongs with a sentence the agent is presenting, not on the wire to
+ * the map.
+ */
+export interface FlightEventsResult {
+  /** The same rows the bare call returns, ordered by start. */
+  events: FlightEventRow[];
+  scan: ScanStats;
+  /** Pre-rendered badge, e.g. `412 events scanned · 3 ms · ClickHouse`. */
+  scanBadge: string;
+}
+
+export async function queryFlightEvents(
+  params: FlightEventsParams,
+): Promise<FlightEventRow[]>;
+export async function queryFlightEvents(
+  params: FlightEventsParams,
+  opts: { withScan: true },
+): Promise<FlightEventsResult>;
+export async function queryFlightEvents(
+  { icao24, from, to, kind }: FlightEventsParams,
+  { withScan = false }: { withScan?: boolean } = {},
+): Promise<FlightEventRow[] | FlightEventsResult> {
   const address = assertIcao24(icao24);
   const { fromEpoch, toEpoch } = assertInterval(from, to);
   if (kind != null && !EVENT_KINDS.includes(kind)) {
@@ -134,5 +156,18 @@ export async function queryFlightEvents({
     query_params: { icao24: address, fromEpoch, toEpoch, kind: kind ?? "" },
   });
 
-  return resultSet.json<FlightEventRow>();
+  // Before json(): the headers are what carry the statistics, and consuming
+  // the stream first makes it easy to lose the ResultSet that holds them.
+  const scan = readScanStats(resultSet);
+  const events = await resultSet.json<FlightEventRow>();
+  if (!withScan) return events;
+
+  return {
+    events,
+    scan,
+    // "events": this read walks `flight_events`, one row per detected Event.
+    // Honest about its size — it is the dedup pass over retained history, not
+    // the multi-million-row `states` scan detection already paid.
+    scanBadge: formatScanBadge(scan, "events"),
+  };
 }

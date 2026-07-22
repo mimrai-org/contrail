@@ -1,9 +1,19 @@
 import { clickhouse } from "../client";
+import {
+  formatScanBadge,
+  mergeScanStats,
+  readScanStats,
+  type ScanStats,
+} from "../scan-stats";
 
 export interface RoutesSummaryRow {
   routes: number;
   flights: number;
   top: { origin: string; destination: string; flights: number }[];
+  /** What the two queries behind this summary actually touched, summed. */
+  scan: ScanStats;
+  /** Pre-rendered badge, e.g. `3.2M routes scanned · 38 ms · ClickHouse`. */
+  scanBadge: string;
 }
 
 export interface RoutesSummaryParams {
@@ -58,6 +68,12 @@ export async function querySummarizeRoutes({
     query_params: { top },
   });
 
+  // Before any json(): the headers carry the numbers and consuming a stream
+  // loses its ResultSet — see readScanStats. The queries above run back to
+  // back, so the default sequential fold is the honest one: the wall the
+  // caller waits on really is the sum of the two elapsed times.
+  const scan = mergeScanStats([readScanStats(totalsSet), readScanStats(topSet)]);
+
   const [totals] = await totalsSet.json<{ routes: number; flights: number }>();
 
   return {
@@ -68,5 +84,10 @@ export async function querySummarizeRoutes({
       destination: string;
       flights: number;
     }>(),
+    scan,
+    // "routes": route_stats is one row per (origin, destination) pair, so a
+    // scanned row is a route — unlike the per-flight tables behind the COVID
+    // summary or the per-position `states`.
+    scanBadge: formatScanBadge(scan, "routes"),
   };
 }

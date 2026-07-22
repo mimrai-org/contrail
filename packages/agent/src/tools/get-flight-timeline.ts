@@ -41,7 +41,13 @@ export const getFlightTimeline = tool({
       return { icao24, events: [], outOfWindow: true, note: overlap.note };
     }
 
-    const events = await queryFlightEvents({ icao24, from, to, kind });
+    // `withScan` because this result reaches the model, which must present its
+    // provenance; the web marker fetch takes the bare rows. The badge covers
+    // this read only — the extent check above is a bound lookup, not a search.
+    const { events, scanBadge } = await queryFlightEvents(
+      { icao24, from, to, kind },
+      { withScan: true },
+    );
 
     if (events.length === 0) {
       return {
@@ -80,6 +86,7 @@ export const getFlightTimeline = tool({
         magnitudeUnit: MAGNITUDE_UNITS[event.kind],
         altitudeM: event.alt_m,
       })),
+      scanBadge,
     };
   },
 });

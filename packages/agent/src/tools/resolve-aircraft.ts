@@ -32,7 +32,7 @@ export const resolveAircraft = tool({
       ),
   }),
   execute: async ({ callsign, lookbackSeconds }) => {
-    const matches = await resolveAircraftQuery({
+    const { matches, scanBadge } = await resolveAircraftQuery({
       callsign,
       ...(lookbackSeconds != null ? { lookbackSeconds } : {}),
     });
@@ -41,6 +41,9 @@ export const resolveAircraft = tool({
       return {
         callsign,
         matches: [],
+        // The badge stays on the empty result: "the period searched" below is
+        // a claim about a real scan, and this is its receipt.
+        scanBadge,
         // Not "there is no such flight": the record starts when Ingestion did
         // and covers the continental US only, so absence here is a statement
         // about coverage and must be reported as one.
@@ -55,6 +58,7 @@ export const resolveAircraft = tool({
     return {
       callsign,
       matches,
+      scanBadge,
       ...(matches.length > 1
         ? {
             note:

@@ -1,4 +1,10 @@
 import { clickhouse } from "../client";
+import {
+  formatScanBadge,
+  mergeScanStats,
+  readScanStats,
+  type ScanStats,
+} from "../scan-stats";
 import type { BoundingBoxParams } from "./live-planes";
 
 export interface AirspaceSummaryRow {
@@ -7,6 +13,10 @@ export interface AirspaceSummaryRow {
   altitude_p95: number | null;
   velocity_p50: number | null;
   countries: { country: string; aircraft: number }[];
+  /** What the two queries behind this summary actually touched, summed. */
+  scan: ScanStats;
+  /** Pre-rendered badge, e.g. `41K positions scanned · 12 ms · ClickHouse`. */
+  scanBadge: string;
 }
 
 export interface AirspaceSummaryParams {
@@ -60,7 +70,12 @@ export async function querySummarizeAirspace({
     query_params: { since: sinceSeconds, ...bbox },
   });
 
-  const [row] = await resultSet.json<Omit<AirspaceSummaryRow, "countries">>();
+  // Before json(): the headers are what carry the statistics, and consuming
+  // the stream first makes it easy to lose the ResultSet that holds them.
+  const summaryScan = readScanStats(resultSet);
+  const [row] = await resultSet.json<
+    Omit<AirspaceSummaryRow, "countries" | "scan" | "scanBadge">
+  >();
 
   const countriesSet = await clickhouse().query({
     query: `
@@ -83,11 +98,19 @@ export async function querySummarizeAirspace({
     query_params: { since: sinceSeconds, ...bbox },
   });
 
+  // The countries query only starts after the first one is consumed, so the
+  // elapsed times sum — mergeScanStats's sequential default.
+  const scan = mergeScanStats([summaryScan, readScanStats(countriesSet)]);
+
   return {
     aircraft: row?.aircraft ?? 0,
     altitude_p50: row?.altitude_p50 ?? null,
     altitude_p95: row?.altitude_p95 ?? null,
     velocity_p50: row?.velocity_p50 ?? null,
     countries: await countriesSet.json<{ country: string; aircraft: number }>(),
+    scan,
+    // "positions": both scans read `states`, one row per position report —
+    // the same unit the ranking badge uses over the same table.
+    scanBadge: formatScanBadge(scan, "positions"),
   };
 }

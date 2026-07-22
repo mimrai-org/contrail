@@ -1,4 +1,5 @@
 import { clickhouse } from "../client";
+import { formatScanBadge, readScanStats, type ScanStats } from "../scan-stats";
 import { AIRBORNE_RECENCY_SECONDS } from "./flight-segment";
 
 /**
@@ -36,6 +37,21 @@ export interface AircraftMatch {
   airborne: boolean;
   /** State Vectors seen under this callsign, a rough confidence signal. */
   vectorCount: number;
+}
+
+/**
+ * The candidates plus the provenance of the search that produced them.
+ *
+ * The scan is part of the answer, not decoration: "no aircraft under this
+ * callsign" is a claim about a week of position reports, and the badge is what
+ * lets it be presented as searched rather than merely absent.
+ */
+export interface ResolveAircraftResult {
+  /** Candidates, most recently seen first. Empty when the callsign was never observed. */
+  matches: AircraftMatch[];
+  scan: ScanStats;
+  /** Pre-rendered badge, e.g. `41.3M positions scanned · 210 ms · ClickHouse`. */
+  scanBadge: string;
 }
 
 export interface ResolveAircraftParams {
@@ -84,15 +100,15 @@ function toIso(epochSeconds: number): string {
 /**
  * The aircraft that have flown under a callsign recently, most recent first.
  *
- * Returns an empty array when the callsign was never observed — which is a
- * fact about coverage, not about the aircraft, and the caller must say so
- * rather than reporting that no such flight exists.
+ * Returns no matches when the callsign was never observed — which is a fact
+ * about coverage, not about the aircraft, and the caller must say so rather
+ * than reporting that no such flight exists.
  */
 export async function resolveAircraft({
   callsign,
   lookbackSeconds = DEFAULT_LOOKBACK_SECONDS,
   limit = DEFAULT_LIMIT,
-}: ResolveAircraftParams): Promise<AircraftMatch[]> {
+}: ResolveAircraftParams): Promise<ResolveAircraftResult> {
   const target = assertCallsign(callsign);
   if (
     !Number.isInteger(lookbackSeconds) ||
@@ -131,6 +147,9 @@ export async function resolveAircraft({
     query_params: { callsign: target, lookback: lookbackSeconds, limit },
   });
 
+  // Before json(): the headers are what carry the statistics, and consuming
+  // the stream first makes it easy to lose the ResultSet that holds them.
+  const scan = readScanStats(resultSet);
   const rows = await resultSet.json<{
     icao24: string;
     last_seen: number;
@@ -139,12 +158,18 @@ export async function resolveAircraft({
   }>();
 
   const nowEpoch = Math.floor(Date.now() / 1000);
-  return rows.map((row) => ({
-    icao24: row.icao24,
-    callsign: target,
-    lastSeen: toIso(row.last_seen),
-    firstSeen: toIso(row.first_seen),
-    airborne: nowEpoch - row.last_seen <= AIRBORNE_RECENCY_SECONDS,
-    vectorCount: Number(row.vector_count),
-  }));
+  return {
+    matches: rows.map((row) => ({
+      icao24: row.icao24,
+      callsign: target,
+      lastSeen: toIso(row.last_seen),
+      firstSeen: toIso(row.first_seen),
+      airborne: nowEpoch - row.last_seen <= AIRBORNE_RECENCY_SECONDS,
+      vectorCount: Number(row.vector_count),
+    })),
+    scan,
+    // "positions": rows in `states` are position reports, the same table and
+    // the same unit the ranking's badge uses.
+    scanBadge: formatScanBadge(scan, "positions"),
+  };
 }

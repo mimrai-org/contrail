@@ -11,7 +11,7 @@ import { z } from "zod";
  */
 export const summarizeAirspace = tool({
   description:
-    "Summarise the aircraft currently aloft: how many, their altitude and speed distribution, and which countries they are registered in. Optionally restrict to a bounding box. Call this before stating any number about live traffic.",
+    "Summarise the aircraft currently aloft: how many, their altitude and speed distribution, and which countries they are registered in. Optionally restrict to a bounding box. Also returns a `scanBadge` string to copy into a ScanBadge component. Call this before stating any number about live traffic.",
   inputSchema: z.object({
     bbox: z
       .object({
@@ -42,6 +42,9 @@ export const summarizeAirspace = tool({
       return {
         aircraft: 0,
         note: "No aircraft in this region and window. The ingestion chain may be stopped, or the box may be empty.",
+        // The badge still applies: "nothing aloft" is a finding from a real
+        // scan, and the badge is what separates it from a guess.
+        scanBadge: summary.scanBadge,
       };
     }
 

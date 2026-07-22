@@ -30,6 +30,7 @@ export {
   assertCallsign,
   type AircraftMatch,
   type ResolveAircraftParams,
+  type ResolveAircraftResult,
 } from "./queries/resolve-aircraft";
 export {
   queryFlightSegment,
@@ -52,6 +53,7 @@ export {
   queryFlightEvents,
   type EventExtent,
   type FlightEventsParams,
+  type FlightEventsResult,
 } from "./queries/flight-events-read";
 export {
   queryAnomalyRanking,
@@ -138,6 +140,7 @@ export {
 export {
   querySummarizeAirlines,
   type AirlineImpactRow,
+  type AirlinesSummary,
   type AirlinesSummaryParams,
 } from "./queries/airlines-summary";
 export {

@@ -22,6 +22,8 @@ import {
   InputGroupTextarea,
 } from "@repo/ui/components/input-group";
 
+import Link from "next/link";
+
 import { Chat } from "../chat";
 import { AsciiPlane } from "./ascii-plane";
 
@@ -199,19 +201,19 @@ export function Opening() {
           className="pointer-events-none absolute inset-x-0 top-[11svh] flex flex-col items-center px-6 text-center"
         >
           <span className="flex w-full max-w-xs items-center gap-4 sm:max-w-sm">
-            <span className="h-px flex-1 bg-white/20" />
-            <span className="font-mono text-[10px] tracking-[0.5em] text-neutral-400 uppercase">
+            <span className="h-px flex-1 bg-white/25" />
+            <span className="font-mono text-xs font-semibold tracking-[0.5em] text-neutral-300 uppercase">
               contrail
             </span>
-            <span className="h-px flex-1 bg-white/20" />
+            <span className="h-px flex-1 bg-white/25" />
           </span>
           <h1
             style={{ fontFamily: "var(--font-pixel), var(--font-geist-mono), monospace" }}
-            className="mt-4 bg-gradient-to-b from-white via-neutral-200 to-neutral-600 bg-clip-text text-[clamp(3.5rem,15.5vw,15rem)] leading-[0.95] text-transparent uppercase select-none"
+            className="mt-4 text-[clamp(3.5rem,15.5vw,15rem)] leading-[0.95] text-neutral-100 uppercase select-none"
           >
             Contrail
           </h1>
-          <p className="mt-5 max-w-md text-sm text-neutral-400 sm:text-base">
+          <p className="mt-5 max-w-md text-base font-medium text-neutral-300 sm:text-lg">
             Live flight tracking, one question at a time.
           </p>
         </motion.div>
@@ -230,17 +232,14 @@ export function Opening() {
           transition={{ duration: 1 }}
           className="pointer-events-none absolute inset-4 sm:inset-6"
         >
-          <span className="absolute top-0 left-0 hidden font-mono text-[9px] tracking-[0.3em] text-neutral-500 uppercase sm:block">
+          <span className="absolute top-0 left-0 hidden font-mono text-[11px] font-medium tracking-[0.3em] text-neutral-400 uppercase sm:block">
             data — opensky live feed
           </span>
-          <span className="absolute top-0 right-0 hidden font-mono text-[9px] tracking-[0.3em] text-neutral-500 uppercase sm:block">
+          <span className="absolute top-0 right-0 hidden font-mono text-[11px] font-medium tracking-[0.3em] text-neutral-400 uppercase sm:block">
             cadence — 60s
           </span>
-          <span className="absolute bottom-0 left-0 hidden font-mono text-[9px] tracking-[0.3em] text-neutral-600 uppercase sm:block">
+          <span className="absolute bottom-0 left-0 hidden font-mono text-[11px] font-medium tracking-[0.3em] text-neutral-400 uppercase sm:block">
             mission — ask the sky
-          </span>
-          <span className="absolute right-0 bottom-0 hidden font-mono text-[9px] tracking-[0.3em] text-neutral-600 uppercase sm:block">
-            year — 2026
           </span>
           {/* Altimeter-style gauge tracking the launch. */}
           <span className="absolute top-1/2 right-1 hidden h-36 w-px -translate-y-1/2 bg-white/10 sm:block">
@@ -250,6 +249,37 @@ export function Opening() {
             />
           </span>
         </motion.div>
+
+        {/* Nav links — the one piece of journey chrome that stays clickable
+            all the way into the chat (z-40, above the chat overlay). */}
+        <nav className="absolute right-6 bottom-9 z-40 hidden items-center gap-3 font-mono text-[11px] font-medium tracking-[0.25em] uppercase sm:flex">
+          <Link
+            href="/docs"
+            className="text-neutral-400 transition-colors hover:text-neutral-100"
+          >
+            docs
+          </Link>
+          <span aria-hidden className="text-neutral-700">
+            ·
+          </span>
+          <a
+            href="https://github.com/mimrai-org/contrail"
+            target="_blank"
+            rel="noreferrer"
+            className="text-neutral-400 transition-colors hover:text-neutral-100"
+          >
+            github
+          </a>
+          <span aria-hidden className="text-neutral-700">
+            ·
+          </span>
+          <Link
+            href="/playground"
+            className="text-neutral-400 transition-colors hover:text-neutral-100"
+          >
+            playground
+          </Link>
+        </nav>
 
         {/* Sound toggle — journey chrome, retired with the handover. */}
         <motion.div
@@ -274,10 +304,10 @@ export function Opening() {
           style={{ opacity: badgeOpacity }}
           className="pointer-events-none absolute inset-x-0 bottom-[9svh] flex flex-col items-center gap-3"
         >
-          <span className="animate-pulse border border-white/20 bg-black/60 px-4 py-2 font-mono text-[10px] tracking-[0.35em] text-neutral-300 uppercase">
+          <span className="animate-pulse border border-white/25 bg-black/60 px-4 py-2 font-mono text-xs font-semibold tracking-[0.35em] text-neutral-200 uppercase">
             scroll to launch
           </span>
-          <span className="font-mono text-[8px] tracking-[0.3em] text-neutral-600 uppercase">
+          <span className="font-mono text-[10px] font-medium tracking-[0.3em] text-neutral-400 uppercase">
             drag the aircraft · best experienced with sound
           </span>
         </motion.div>
@@ -287,7 +317,7 @@ export function Opening() {
           style={{ opacity: launchOpacity }}
           className="pointer-events-none absolute inset-x-0 top-[16svh] flex justify-center"
         >
-          <span className="border border-amber-200/25 bg-black/60 px-4 py-2 font-mono text-[10px] tracking-[0.35em] text-amber-200/90 uppercase">
+          <span className="border border-amber-200/30 bg-black/60 px-4 py-2 font-mono text-xs font-semibold tracking-[0.35em] text-amber-200 uppercase">
             launch sequence initiated
           </span>
         </motion.div>
@@ -305,7 +335,7 @@ export function Opening() {
                 <h2 className="text-center text-2xl font-semibold text-neutral-100 sm:text-3xl">
                   How can I help you today?
                 </h2>
-                <p className="mt-2 text-center text-sm text-neutral-500">
+                <p className="mt-2 text-center text-base text-neutral-400">
                   Ask anything about the sky.
                 </p>
                 <form
@@ -357,7 +387,7 @@ export function Opening() {
                     </Button>
                   ))}
                 </div>
-                <p className="mt-6 text-center font-mono text-[9px] tracking-[0.35em] text-neutral-600 uppercase">
+                <p className="mt-6 text-center font-mono text-[11px] font-medium tracking-[0.35em] text-neutral-500 uppercase">
                   contrail — always on course
                 </p>
               </div>

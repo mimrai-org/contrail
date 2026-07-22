@@ -1,0 +1,18 @@
+-- Retention bound for the live ingestion table. `states` accrues ~8-9M rows
+-- per day from the 60-second OpenSky poll and, until now, nothing ever left:
+-- the table was an unbounded cost with a compaction schedule. 30 days caps it
+-- at roughly 260M rows of steady state.
+--
+-- 30 days is a guard, not a squeeze. Live coverage began 2026-07-19, so on the
+-- day this ships the TTL expires nothing — it declares the bound before size
+-- becomes an operational incident instead of reacting after one. The daily
+-- partitioning (toYYYYMMDD(ts), migration 0002) is what makes expiry cheap:
+-- a whole day ages out as unit. See 0018 for the setting that keeps expiry
+-- part-drop-only.
+--
+-- Downstream is unaffected: `states_latest` is fed by an MV, which only sees
+-- inserts — TTL deletes here never cascade. An aircraft unseen for 30 days
+-- keeps its last known position there, which is exactly what "latest" means.
+-- The rolling analysis Window and coverage queries read min/max(ts) and stay
+-- truthful as the left edge advances.
+ALTER TABLE states MODIFY TTL ts + INTERVAL 30 DAY

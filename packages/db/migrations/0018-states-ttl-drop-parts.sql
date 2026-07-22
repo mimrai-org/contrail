@@ -1,0 +1,12 @@
+-- Companion to 0017, in its own file because ClickHouse refuses to combine
+-- MODIFY SETTING with other alter commands in one statement (Syntax error at
+-- SETTING, verified on this server) and the migration runner executes exactly
+-- one statement per file.
+--
+-- With daily partitions a part never spans days, so once a day crosses the
+-- 30-day line every part in it is fully expired and can be dropped as
+-- metadata. Without this setting, TTL would also rewrite the newest-expiring
+-- day's parts while their rows age out hour by hour — a mutation that buys
+-- at most 24 hours of earlier deletion. Drop-only trades that day of
+-- precision for never rewriting a part on account of TTL.
+ALTER TABLE states MODIFY SETTING ttl_only_drop_parts = 1

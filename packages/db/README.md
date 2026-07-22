@@ -25,5 +25,7 @@ bun run --cwd packages/db smoke          # asserts seed count, migration history
 
 - `states` partitions daily (`toYYYYMMDD(ts)`) so radar-style queries prune to the current day; the partition count stays reasonable for years at MVP scale and is reassessed before deep replay accumulates.
 - `traffic_density` is a `SummingMergeTree` target fed by an incremental materialized view; readers must aggregate with `sum(state_vectors)` because parts may hold partial sums until merges finish.
+- The live tables are bounded: `states` and `traffic_density` carry a 30-day `TTL` (migrations 0017–0019). On `states` the daily partitioning makes expiry a whole-part drop (`ttl_only_drop_parts`); the frozen `flights` archive has no TTL on purpose. Retention never reaches `states_latest` — its MV only sees inserts.
+- `flights` dictionary-encodes its GROUP BY workhorses — `origin`, `destination`, `typecode` are `LowCardinality(String)` (migration 0020), which cut the scanned bytes of those columns ~6× across 66M rows. The high-cardinality identifiers (`icao24`, `callsign`, `registration`, `number`) deliberately stay `String`.
 
 Data: [The OpenSky Network](https://opensky-network.org) — dataset [Zenodo 5092942](https://zenodo.org/records/5092942) (non-commercial use, credit the source).

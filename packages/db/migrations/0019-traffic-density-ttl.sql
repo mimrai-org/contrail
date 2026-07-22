@@ -1,0 +1,12 @@
+-- Same 30-day retention as `states` (0017), for the same reason: the density
+-- MV counts cell-minutes 24/7 (~6M stored rows/day before collapse, ~20M rows
+-- at 3.5 days of coverage when this shipped) and had no bound. The heatmap
+-- reads at most 24 hours per query (assertInterval), so a 30-day floor keeps
+-- every window the UI can ask for while capping the table near ~170M rows.
+--
+-- Deliberately NOT ttl_only_drop_parts: this table is unpartitioned, so a
+-- background merge may produce a part spanning the whole minute range, and a
+-- drop-only policy could then never fire — the oldest rows would ride along
+-- with the newest forever. Row-level TTL deletes during merges are the
+-- affordable price at this size.
+ALTER TABLE traffic_density MODIFY TTL minute + INTERVAL 30 DAY

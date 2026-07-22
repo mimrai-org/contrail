@@ -1,6 +1,6 @@
 # The cinematic aircraft mesh follows Kinematic Class, not aircraft type
 
-Status: proposed
+Status: accepted
 
 The cinematic Trajectory replay draws its aircraft as a rasterised silhouette
 (`plane-icon.ts`) on a `symbol` layer. Under the true-3D chase ADR-0008

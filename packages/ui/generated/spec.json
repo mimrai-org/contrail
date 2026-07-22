@@ -24,6 +24,10 @@
       "signature": "Livemap(title: string, bbox?: number[], sinceSeconds?: number, from?: string, to?: string, highlight?: string)",
       "description": "Live radar. Shows every aircraft currently aloft as a heading-oriented symbol, and lets the user click one to ask about it. Use for any question about what is flying right now, or about traffic over a place."
     },
+    "TrafficDensity": {
+      "signature": "TrafficDensity(title: string, bbox?: number[], sinceMinutes?: number, from?: string, to?: string)",
+      "description": "Where traffic concentrates, as a heatmap of State Vector counts per ~5 km cell — hub approaches and busy corridors glow. Use for hotspot / densest-airspace / where-is-traffic-concentrated questions about the present or the live-recording era (density is only counted since live ingestion began in mid-July 2026 — for 2019–2021 questions use Routemap or TrendChart, there is no density back then). Defaults to the last 60 minutes. Pairs well in a Stack with a Livemap of the same bbox: the heatmap shows where traffic accumulates, the Livemap who is there right now."
+    },
     "Routemap": {
       "signature": "Routemap(title: string, timeline?: boolean, month?: string, limit?: number)",
       "description": "The historical route network (2019-01 to 2021-06) drawn as origin-to-destination arcs, weighted by how many flights each carries. Use for questions about which routes exist or which are busiest — not for live traffic. Set timeline for an animated month-by-month slider (THE way to show COVID reshaping the network), or month for a single month's snapshot; two month snapshots in a Stack make a before/after comparison."
@@ -71,6 +75,9 @@
       "Livemap": {
         "$ref": "#/$defs/Livemap"
       },
+      "TrafficDensity": {
+        "$ref": "#/$defs/TrafficDensity"
+      },
       "Routemap": {
         "$ref": "#/$defs/Routemap"
       },
@@ -97,6 +104,7 @@
       "ScanBadge",
       "Table",
       "Livemap",
+      "TrafficDensity",
       "Routemap",
       "Trajectory",
       "TrendChart",
@@ -326,6 +334,66 @@
         ],
         "additionalProperties": false,
         "description": "Live radar. Shows every aircraft currently aloft as a heading-oriented symbol, and lets the user click one to ask about it. Use for any question about what is flying right now, or about traffic over a place."
+      },
+      "TrafficDensity": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "bbox": {
+            "anyOf": [
+              {
+                "minItems": 4,
+                "maxItems": 4,
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sinceMinutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1440
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false,
+        "description": "Where traffic concentrates, as a heatmap of State Vector counts per ~5 km cell — hub approaches and busy corridors glow. Use for hotspot / densest-airspace / where-is-traffic-concentrated questions about the present or the live-recording era (density is only counted since live ingestion began in mid-July 2026 — for 2019–2021 questions use Routemap or TrendChart, there is no density back then). Defaults to the last 60 minutes. Pairs well in a Stack with a Livemap of the same bbox: the heatmap shows where traffic accumulates, the Livemap who is there right now."
       },
       "Routemap": {
         "type": "object",

@@ -14,6 +14,7 @@ import { ScanBadge } from "@repo/ui/openui/components/scan-badge";
 import { Stack } from "@repo/ui/openui/components/stack";
 import { StatStrip } from "@repo/ui/openui/components/stat-strip";
 import { TextContent } from "@repo/ui/openui/components/text-content";
+import { TrafficDensity } from "@repo/ui/openui/components/traffic-density";
 import {
   Trajectory,
   TRAJECTORY_EVENT_KINDS,
@@ -170,6 +171,44 @@ export const livemap = defineComponent({
       .describe("Callsign or icao24 to pick out from the rest of the traffic."),
   }),
   component: Livemap,
+});
+
+export const trafficDensity = defineComponent({
+  name: "TrafficDensity",
+  description:
+    "Where traffic concentrates, as a heatmap of State Vector counts per ~5 km cell — hub approaches and busy corridors glow. Use for hotspot / densest-airspace / where-is-traffic-concentrated questions about the present or the live-recording era (density is only counted since live ingestion began in mid-July 2026 — for 2019–2021 questions use Routemap or TrendChart, there is no density back then). Defaults to the last 60 minutes. Pairs well in a Stack with a Livemap of the same bbox: the heatmap shows where traffic accumulates, the Livemap who is there right now.",
+  props: z.object({
+    title: z
+      .string()
+      .describe("Short caption, e.g. 'Traffic hotspots, last hour'"),
+    bbox: z
+      .array(z.number())
+      .length(4)
+      .nullish()
+      .describe(
+        "Region as [latMin, latMax, lonMin, lonMax] in degrees. Omit for all of the continental US.",
+      ),
+    sinceMinutes: z
+      .number()
+      .int()
+      .min(1)
+      .max(1440)
+      .nullish()
+      .describe(
+        "Lookback from now, in minutes. Defaults to 60. Cannot be combined with from/to.",
+      ),
+    from: z
+      .string()
+      .nullish()
+      .describe(
+        "Absolute start as an ISO 8601 UTC timestamp, e.g. '2026-07-20T13:00:00Z'. Give with `to` to show a past window instead of the recent one. Cannot be combined with sinceMinutes.",
+      ),
+    to: z
+      .string()
+      .nullish()
+      .describe("Absolute end as an ISO 8601 UTC timestamp. Give with `from`."),
+  }),
+  component: TrafficDensity,
 });
 
 export const routemap = defineComponent({
@@ -406,6 +445,7 @@ export const contrailLibrary = createLibrary({
     scanBadge,
     table,
     livemap,
+    trafficDensity,
     routemap,
     trajectory,
     trendChart,

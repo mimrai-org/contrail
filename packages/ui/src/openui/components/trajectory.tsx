@@ -613,7 +613,7 @@ export function Trajectory({ props }: ComponentRenderProps<TrajectoryProps>) {
   };
 
   return (
-    <Card className="overflow-hidden">
+    <Card className="overflow-hidden py-0">
       <CardContent className="p-0">
         <div className="relative h-[380px] w-full">
           {loading ? (

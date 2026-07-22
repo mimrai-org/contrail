@@ -39,3 +39,8 @@ track") so a flat chase reads as a stated limit, not a bug.
 - `chase-camera.ts` is no longer pure lon/lat geometry in altitude mode — it
   carries an altitude term and drives the free camera, not `jumpTo`.
 - The 2D top-down view is unchanged; altitude is invisible there.
+- The chase distances set here (1800 m behind, 700 m above) were tuned for a
+  screen-constant sprite. ADR-0010 replaces that sprite with a true-dimension
+  3D mesh in altitude mode and brings the eye in accordingly; the honest-ruler
+  commitment above is the reason the camera moves rather than the aircraft
+  growing.

@@ -26,6 +26,12 @@ export {
   type TrajectoryResult,
 } from "./queries/trajectory";
 export {
+  resolveAircraft,
+  assertCallsign,
+  type AircraftMatch,
+  type ResolveAircraftParams,
+} from "./queries/resolve-aircraft";
+export {
   queryFlightSegment,
   describeFlightSegment,
   AIRBORNE_RECENCY_SECONDS,
@@ -80,7 +86,11 @@ export {
   type RebuildFlightEventsParams,
   type RebuildFlightEventsResult,
 } from "./flight-events-build";
-export { currentWindow, WINDOW_LOOKBACK_HOURS, type AnalysisWindow } from "./window";
+export {
+  currentWindow,
+  WINDOW_LOOKBACK_HOURS,
+  type AnalysisWindow,
+} from "./window";
 export {
   assertIcao24,
   assertInterval,

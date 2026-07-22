@@ -4,6 +4,7 @@ import { explainAnomaly } from "./explain-anomaly";
 import { findAnomalies } from "./find-anomalies";
 import { getFlightTimeline } from "./get-flight-timeline";
 import { withProgress, type StepData } from "./progress";
+import { resolveAircraft } from "./resolve-aircraft";
 import { summarizeAirlines } from "./summarize-airlines";
 import { summarizeAirspace } from "./summarize-airspace";
 import { summarizeCovidImpact } from "./summarize-covid-impact";
@@ -24,8 +25,15 @@ import { summarizeRoutes } from "./summarize-routes";
  * aircraft did, `explainAnomaly` produces the numbers behind a single claim.
  * None of them returns state vectors: the flown path reaches the screen through
  * the `Trajectory` component's own fetch, never through the context.
+ *
+ * `resolveAircraft` stands apart from that sequence on purpose. It is the only
+ * way from a callsign to a transponder address, and it returns no ranking —
+ * before it existed, `findAnomalies` was the only tool carrying both, so the
+ * agent ranked rarity in order to look something up and aircraft that had done
+ * nothing unusual could not be drawn at all (ADR-0009).
  */
 export const tools = withProgress({
+  resolveAircraft,
   summarizeAirspace,
   summarizeRoutes,
   summarizeCovidImpact,
@@ -57,6 +65,7 @@ export type ContrailUIMessage = UIMessage<
 export type { StepData };
 
 export {
+  resolveAircraft,
   summarizeAirlines,
   summarizeAirspace,
   summarizeCovidImpact,

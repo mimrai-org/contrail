@@ -1,5 +1,9 @@
 # Contrail
 
+[![Contrail — ask anything about the sky](docs/assets/hero.png)](https://contrail-web.vercel.app)
+
+**[▶️ Try the live app](https://contrail-web.vercel.app)**
+
 Geospatial air-traffic chat agent: you ask in natural language, and the answer
 is an interactive visual — a live radar, an animated route network, a replay of
 a real day — not a wall of text.
@@ -256,5 +260,4 @@ Trigger.dev dashboard); the system prompt and model are versioned with
   on the ClickHouse side (0003), how live ingestion is sourced (0006), the
   derived-table + interpolated-replay design behind the COVID analytics
   (0007), and why chat state lives in Postgres behind Drizzle (0008).
-- `HANDBOOK.md` — hackathon rules, judging criteria and planning.
 - `packages/agent/README.md` — the agent's tools, prompt safety and invariant.
